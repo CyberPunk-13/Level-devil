@@ -1,0 +1,2738 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#240a10">
+<title>Level Devilish</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; background: #000; overflow: hidden; }
+  body { position: fixed; inset: 0; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+         -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+  #game { display: block; position: absolute; left: 0; top: 0; touch-action: none; outline: none; }
+  noscript { color: #fff; font: 18px sans-serif; display: block; padding: 20px; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<noscript>Level Devilish needs JavaScript. Please enable it in your browser.</noscript>
+<script>
+(function () {
+'use strict';
+
+// =====================================================================
+//  LEVEL DEVILISH  -  web version (runs in any phone / tablet / PC browser)
+//  3 modes (EASY, NORMAL, IMPOSSIBLE) x 50 levels, in 5 worlds.
+// =====================================================================
+const W = 800, H = 500, TOTAL = 50;
+let sim = false;                                      // true = running inside the test bot (no sound / saving)
+
+const trunc = Math.trunc;
+function C(r, g, b, a) { return a === undefined || a >= 255 ? 'rgb(' + r + ',' + g + ',' + b + ')' : 'rgba(' + r + ',' + g + ',' + b + ',' + (a / 255).toFixed(3) + ')'; }
+
+const MODES = ['EASY', 'NORMAL', 'IMPOSSIBLE'];
+const MODE_COL = [C(120, 225, 120), C(255, 172, 52), C(255, 70, 70)];
+const MODE_INFO = [
+  ['Slower traps, forgiving hitboxes,', 'longer timing windows and a', 'generous jump. Learn the tricks.'],
+  ['The classic devil experience.', 'Fair... but cruel.', ''],
+  ['Faster traps, tighter timing,', 'extra hazards and no mercy.', 'Only for the brave.']
+];
+const COYOTE = [7, 4, 1];                             // extra frames you can still jump after leaving a ledge
+
+// {sky top, sky bottom, platform top, platform bottom, edge glow, far hills}
+const THEME = [
+  [C(70, 22, 22), C(165, 62, 32), C(88, 52, 44), C(46, 24, 22), C(236, 120, 50), C(48, 14, 16)],
+  [C(32, 20, 62), C(98, 52, 122), C(70, 60, 98), C(36, 28, 56), C(176, 128, 230), C(24, 14, 44)],
+  [C(14, 44, 78), C(72, 150, 190), C(80, 120, 150), C(38, 66, 92), C(205, 240, 255), C(12, 34, 60)],
+  [C(14, 48, 30), C(78, 138, 56), C(62, 92, 58), C(30, 50, 34), C(166, 236, 86), C(10, 34, 22)],
+  [C(36, 6, 10), C(190, 26, 22), C(60, 38, 40), C(28, 16, 18), C(255, 120, 30), C(22, 4, 8)]
+];
+const THEME_RGB = [[236, 120, 50], [176, 128, 230], [205, 240, 255], [166, 236, 86], [255, 120, 30]];
+const WORLDS = ['Ember Caves', 'Shadow Keep', 'Frozen Abyss', 'Toxic Depths', 'Inferno Throne'];
+const WORLD_SUB = ['Classic traps', 'Mind games', 'Physics', 'Heavy machinery', 'Pure chaos'];
+function world(lv) { return Math.max(0, Math.min(4, Math.floor((lv - 1) / 10))); }
+
+const NAMES = ['', 'Welcome', 'Hole Lot of Trouble', 'Look Up!', 'Shy Door', 'Wrong Way', 'Rush Hour', 'Spring Time',
+  'Sawmill', 'Crumbling Stairs', 'Trust Issues',
+  'Lock & Key', 'Blinking Bridge', 'Lights Out', 'Laser Hall', 'Portal Hop', 'Drunk Devil', 'Conveyor Chaos',
+  'Cannon Alley', 'Twin Doors', "Keep's End",
+  'Slippery Slope', 'Floaty', 'Double Up', 'Elevators', 'Blizzard', 'Frozen Cannons', 'Orb Chain',
+  'Frozen Lasers', 'Whiteout', 'Abyss Edge',
+  'Crusher Corridor', 'Spike Rain', 'Orbiting Doom', 'Rising Ooze', 'Run!', 'Switchboard', 'Portal Maze',
+  'Toxic Lifts', 'Rain & Crush', 'Toxic Throne',
+  'Gates of Hell', 'Brimstone Run', 'Hellfire Hall', 'Lava Leap', 'The Last Shy Door', "Demon's Den",
+  'Fury', 'Torment', 'Almost There', 'LEVEL DEVILISH'];
+
+const HINTS = ['', 'Easy... right?', 'Watch your step.', 'Something is about to fall.', 'The exit is shy.',
+  'Which door is the real one?', 'Catch a ride.', 'Boing! Aim carefully.', 'Timing is everything.',
+  "Don't stop moving!", 'Not every platform is real.',
+  'The door is locked. Find the key!', 'Platforms blink. Keep the rhythm.', "You can't see the danger. Stay careful.",
+  'Wait for the beams to switch off.', 'Blue is good. Red is... not.', 'Left is right. Right is left.',
+  'The floor is moving!', 'Hop the low ones, duck the high ones.', 'Check the door knobs.',
+  'Darkness, saws and a moving floor.',
+  'Brakes? What brakes?', 'Tap jump. Do NOT hold it!', 'Jump again in mid-air at the orbs!', 'Ride the lifts up.',
+  'The wind is against you.', 'Hop the islands. Mind the bullets.', "Chain the orbs. Don't touch the floor!",
+  'Time the lasers on the way up.', 'A snowstorm hides everything.', 'Orbs, wind and a spinning saw.',
+  'Pass when they are up.', 'Look up. Run between the drops.', 'Slip between the spinning blades.',
+  'Climb! The ooze is rising.', 'RUN! Something is chasing you.', 'Find the switch to open the gate.',
+  'Portals are the only way through.', 'Ride up, then dodge the crushers.', 'Spikes above, crushers ahead.',
+  'Climb on crumbling stones. Fast!',
+  'Fetch the key, then come back.', "Run! The bridge won't wait.", 'Bullets and crushers.', 'Climb with double jumps!',
+  'The door runs. Your controls flip.', 'Dark, fake stones and spinning saws.', 'Keep running between the lasers.',
+  'Portals, bullets and crushers.', 'Five rooms. Five different dangers.', 'The Devil himself awaits.'];
+
+// =====================================================================
+//  THINGS THAT EXIST IN A LEVEL  (plain data, so the test bot can copy the game)
+// =====================================================================
+function R(x, y, w, h) { return { x: x, y: y, w: w, h: h }; }
+function hit(a, b) { return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y; }
+
+class Platform {
+  constructor(x, y, w, h) {
+    this.x = x; this.y = y; this.w = w; this.h = h;
+    this.fake = false; this.gone = false; this.crumble = false; this.ice = false; this.oneWay = false;
+    this.moving = false; this.vertical = false; this.crumbleTimer = -1; this.crumbleTime = 30;
+    this.lo = 0; this.hi = 0; this.speed = 0; this.dir = 1; this.dx = 0; this.dy = 0; this.conv = 0;
+    this.blinkP = 0; this.blinkOn = 0; this.blinkPh = 0;
+  }
+  asCrumble() { this.crumble = true; return this; }
+  asFake() { this.fake = true; return this; }
+  asIce() { this.ice = true; return this; }
+  belt(c) { this.conv = c; return this; }
+  hidden() { this.gone = true; return this; }
+  blink(period, on, phase) { this.blinkP = period; this.blinkOn = on; this.blinkPh = phase; this.oneWay = true; return this; }
+  slideX(a, b, s) { this.moving = true; this.vertical = false; this.lo = a; this.hi = b; this.speed = s; this.x = a; return this; }
+  slideY(a, b, s) { this.moving = true; this.vertical = true; this.lo = a; this.hi = b; this.speed = s; this.y = b; this.dir = -1; return this; }
+}
+function platRect(p) { return R(trunc(p.x), trunc(p.y), p.w, p.h); }
+function platSolid(p, clock) {
+  if (p.gone || p.fake) return false;
+  if (p.blinkP > 0) return ((clock + p.blinkPh) % p.blinkP) < p.blinkOn;
+  return true;
+}
+function platStep(p) {
+  p.dx = 0; p.dy = 0;
+  if (!p.moving) return;
+  const ox = p.x, oy = p.y;
+  if (p.vertical) {
+    p.y += p.dir * p.speed;
+    if (p.y >= p.hi) { p.y = p.hi; p.dir = -1; }
+    if (p.y <= p.lo) { p.y = p.lo; p.dir = 1; }
+  } else {
+    p.x += p.dir * p.speed;
+    if (p.x >= p.hi) { p.x = p.hi; p.dir = -1; }
+    if (p.x <= p.lo) { p.x = p.lo; p.dir = 1; }
+  }
+  p.dx = p.x - ox; p.dy = p.y - oy;
+}
+
+class Spike {
+  constructor(x, y) { this.x = x; this.y = y; this.w = 30; this.h = 30; this.inset = 5; this.speed = 22;
+    this.visible = true; this.falling = false; this.pointDown = false; }
+}
+function spikeRect(s) { return R(s.x + s.inset, s.y + s.inset, s.w - 2 * s.inset, s.h - 2 * s.inset); }
+
+class Door {
+  constructor(x, y, fake) { this.x = x; this.y = y; this.w = 30; this.h = 50; this.fake = fake; this.tell = false; this.locked = false; }
+}
+function doorRect(d) { return R(d.x, d.y, d.w, d.h); }
+
+class Saw {
+  constructor(sx, sy, ex, ey, speed) {
+    this.sx = sx; this.sy = sy; this.ex = ex; this.ey = ey;
+    const len = Math.hypot(ex - sx, ey - sy);
+    this.step = len > 0 ? speed / len : 0;
+    this.x = sx; this.y = sy; this.t = 0; this.angle = 0; this.dir = 1; this.r = 18;
+    this.orbit = false; this.cx = 0; this.cy = 0; this.rad = 0; this.ang = 0; this.angSpd = 0;
+  }
+  static orbiting(cx, cy, rad, angSpd, start) {
+    const s = new Saw(cx, cy, cx, cy, 0);
+    s.orbit = true; s.cx = cx; s.cy = cy; s.rad = rad; s.angSpd = angSpd; s.ang = start;
+    s.x = cx + Math.cos(start) * rad; s.y = cy + Math.sin(start) * rad;
+    return s;
+  }
+}
+function sawUpdate(s) {
+  s.angle += 0.3;
+  if (s.orbit) {
+    s.ang += s.angSpd;
+    s.x = s.cx + Math.cos(s.ang) * s.rad;
+    s.y = s.cy + Math.sin(s.ang) * s.rad;
+    return;
+  }
+  s.t += s.dir * s.step;
+  if (s.t >= 1) { s.t = 1; s.dir = -1; }
+  if (s.t <= 0) { s.t = 0; s.dir = 1; }
+  s.x = s.sx + (s.ex - s.sx) * s.t;
+  s.y = s.sy + (s.ey - s.sy) * s.t;
+}
+function sawHits(s, rc) {
+  const cx = Math.max(rc.x, Math.min(s.x, rc.x + rc.w));
+  const cy = Math.max(rc.y, Math.min(s.y, rc.y + rc.h));
+  return Math.hypot(s.x - cx, s.y - cy) < s.r - 3;
+}
+
+class Laser { constructor(r, period, on, phase) { this.r = r; this.period = period; this.on = on; this.phase = phase; } }
+function laserActive(l, clock) { return ((clock + l.phase) % l.period) < l.on; }
+function laserWarning(l, clock) { return !laserActive(l, clock) && ((clock + l.phase) % l.period) >= l.period - 22; }
+
+class Crusher {
+  constructor(x, floorY, upTime, phase) { this.x = x; this.w = 70; this.h = 60; this.upY = 100; this.downY = floorY - 60; this.upTime = upTime; this.phase = phase; this.y = 100; }
+}
+function crusherPeriod(c) { return c.upTime + 58; }
+function crusherUpdate(c, clock) {
+  const t = (clock + c.phase) % crusherPeriod(c);
+  if (t < c.upTime) c.y = c.upY;
+  else if (t < c.upTime + 8) c.y = c.upY + (c.downY - c.upY) * (t - c.upTime + 1) / 8.0;
+  else if (t < c.upTime + 28) c.y = c.downY;
+  else c.y = c.downY - (c.downY - c.upY) * (t - c.upTime - 27) / 30.0;
+}
+function crusherShaking(c, clock) { const t = (clock + c.phase) % crusherPeriod(c); return t >= c.upTime - 14 && t < c.upTime; }
+function crusherRect(c) { return R(trunc(c.x), trunc(c.y), c.w, c.h); }
+
+class Cannon { constructor(x, y, dir, period, phase, speed) { this.x = x; this.y = y; this.dir = dir; this.period = period; this.phase = phase; this.speed = speed; } }
+class Dropper { constructor(x, period, phase, speed) { this.x = x; this.period = period; this.phase = phase; this.speed = speed; } }
+class Bullet { constructor() { this.x = 0; this.y = 0; this.vx = 0; this.vy = 0; this.w = 0; this.h = 0; this.spike = false; } }
+function bulletRect(b) { return R(trunc(b.x) + 2, trunc(b.y) + 2, b.w - 4, b.h - 4); }
+class Portal { constructor(from, tx, ty, bad) { this.from = from; this.tx = tx; this.ty = ty; this.bad = bad; } }
+class Key { constructor(x, y) { this.x = x; this.y = y; this.taken = false; } }
+function keyRect(k) { return R(k.x, k.y, 22, 22); }
+class Orb { constructor(x, y) { this.x = x; this.y = y; this.cd = 0; } }
+function orbRect(o) { return R(o.x - 13, o.y - 13, 26, 26); }
+class Zone { constructor(r, type) { this.r = r; this.type = type; } }   // 0 low gravity, 1 wind right, 2 wind left, 3 mirrored controls
+class Coin { constructor(x, y) { this.x = x; this.y = y; this.taken = false; } }
+function coinRect(c) { return R(c.x, c.y, 14, 14); }
+class Trap { constructor(zone, action) { this.zone = zone; this.action = action; this.done = false; this.button = false; this.required = false; } }
+class Lava { constructor(y, speed, delay) { this.y = y; this.speed = speed; this.delay = delay; } }
+class Chaser { constructor(x, speed, delay) { this.x = x; this.speed = speed; this.delay = delay; } }
+
+// =====================================================================
+//  GAME STATE
+// =====================================================================
+let platforms = [], spikes = [], doors = [], saws = [], bullets = [], coins = [], keys = [], orbs = [];
+let traps = [], lasers = [], crushers = [], cannons = [], droppers = [], portals = [], zones = [], springs = [];
+let particles = [], buttons = [];
+let lava = null, chaser = null;
+let dark = false, invert = false, mirrorOn = false, lightR = 110;
+let levelHint = '', tag = '', msg = '', msgTimer = 0;
+
+let px = 0, py = 0, vx = 0, vy = 0;
+const PW = 24, PH = 30;
+let onGround = false, left = false, right = false, jump = false, jumpPrev = false, canCut = false;
+let facing = 1, landTimer = 0, coyote = 0, jumpBuf = 0, airJumps = 0, portalCd = 0;
+let standingOn = null;
+
+let state = 'MENU', returnState = 'MENU';
+let diff = 1, level = 1, unlocked = 1, selectPage = 0;
+let deaths = 0, levelDeaths = 0, coinsGot = 0;
+let levelFrames = 0, deadTimer = 0, shake = 0, ticks = 0, clock = 0, visited = 0;
+let newBest = false, perfect = false, soundOn = true;
+let mouseX = -1, mouseY = -1, fade = 0;
+let dialogTitle = '', dialogMsg = '';
+let windPowSet = 1.5;
+const rnd = Math.random;
+
+// =====================================================================
+//  SAVED PROGRESS (every mode has its own)  - uses the browser's localStorage
+// =====================================================================
+const mem = {};
+function lsGet(k) { try { if (typeof localStorage !== 'undefined') return localStorage.getItem('ld_' + k); } catch (e) {} return mem[k] === undefined ? null : mem[k]; }
+function lsSet(k, v) { if (sim) return; try { if (typeof localStorage !== 'undefined') { localStorage.setItem('ld_' + k, String(v)); return; } } catch (e) {} mem[k] = String(v); }
+function lsDel(k) { try { if (typeof localStorage !== 'undefined') localStorage.removeItem('ld_' + k); } catch (e) {} delete mem[k]; }
+function getInt(k, def) { const v = lsGet(k); if (v === null) return def; const n = parseInt(v, 10); return isNaN(n) ? def : n; }
+function putInt(k, v) { lsSet(k, v); }
+function pkey(d, name) { return 'm' + d + name; }
+
+function setDifficulty(d) {
+  diff = Math.max(0, Math.min(2, d));
+  unlocked = getInt(pkey(diff, 'unlocked'), 1);
+  deaths = getInt(pkey(diff, 'deaths'), 0);
+  putInt('lastDiff', diff);
+}
+function cleared(d) { let c = 0; for (let i = 1; i <= TOTAL; i++) if (getInt(pkey(d, 'best' + i), 0) > 0) c++; return c; }
+function stars(d) { let c = 0; for (let i = 1; i <= TOTAL; i++) if (getInt(pkey(d, 'star' + i), 0) > 0) c++; return c; }
+function freshGame() { for (let d = 0; d < 3; d++) if (getInt(pkey(d, 'unlocked'), 1) > 1 || cleared(d) > 0) return false; return true; }
+function resetMode(d) {
+  putInt(pkey(d, 'unlocked'), 1); putInt(pkey(d, 'deaths'), 0);
+  for (let i = 1; i <= TOTAL; i++) { lsDel(pkey(d, 'best' + i)); lsDel(pkey(d, 'star' + i)); }
+  if (d === diff) { unlocked = 1; deaths = 0; }
+}
+function resetAll() { for (let d = 0; d < 3; d++) resetMode(d); }
+function fmt(ms) { return (ms / 1000).toFixed(1) + 's'; }
+
+// =====================================================================
+//  SCREENS / MENUS  (buttons are drawn on the canvas and clicked / tapped)
+// =====================================================================
+function Btn(x, y, w, h, label, action) {
+  return { x: x, y: y, w: w, h: h, label: label, sub: null, action: action, enabled: true, done: false, locked: false, star: false,
+    kind: 0, icon: 0, cleared: 0, accent: '#fff', lines: [] };            // kind: 0 normal, 1 level, 2 card, 3 icon
+}
+
+function setSound(on) { soundOn = on; putInt('sound', on ? 1 : 0); }
+
+function setState(s) {
+  if (s !== state && !sim) fade = 1;
+  state = s;
+  buttons = [];
+  const cx = W / 2;
+  switch (s) {
+    case 'MENU': {
+      const playLabel = freshGame() ? 'Play' : 'Continue  (' + MODES[diff] + ' - Level ' + Math.min(unlocked, TOTAL) + ')';
+      const labels = [playLabel, 'Choose Mode', 'How To Play', 'New Game', 'Sound: ' + (soundOn ? 'ON' : 'OFF'), 'Fullscreen'];
+      const acts = [
+        () => { if (freshGame()) setState('MODE'); else startLevel(Math.min(unlocked, TOTAL)); },
+        () => setState('MODE'),
+        () => setState('HELP'),
+        () => askNewGame(),
+        () => { setSound(!soundOn); setState('MENU'); fade = 0; },
+        () => { if (hooks.fullscreen) hooks.fullscreen(); }];
+      for (let i = 0; i < 6; i++) buttons.push(Btn(cx - 135, 160 + i * 43, 270, 38, labels[i], acts[i]));
+      break;
+    }
+    case 'MODE': {
+      for (let d = 0; d < 3; d++) {
+        const dd = d;
+        const b = Btn(40 + d * 250, 112, 220, 270, MODES[d], () => {
+          setDifficulty(dd);
+          selectPage = world(Math.min(unlocked, TOTAL));
+          setState('SELECT');
+        });
+        b.kind = 2; b.icon = d; b.accent = MODE_COL[d]; b.lines = MODE_INFO[d];
+        b.cleared = cleared(d);
+        b.sub = 'Cleared ' + b.cleared + ' / ' + TOTAL + '    Stars ' + stars(d);
+        buttons.push(b);
+      }
+      buttons.push(Btn(cx - 80, 418, 160, 40, 'Back', () => setState('MENU')));
+      break;
+    }
+    case 'HELP':
+      buttons.push(Btn(cx - 80, 440, 160, 40, 'Back', () => setState('MENU')));
+      break;
+    case 'SELECT': {
+      for (let i = 1; i <= 10; i++) {
+        const lv = selectPage * 10 + i;
+        const col = (i - 1) % 5, row = Math.floor((i - 1) / 5);
+        const b = Btn(60 + col * 140, 135 + row * 105, 120, 92, '' + lv, () => startLevel(lv));
+        const best = getInt(pkey(diff, 'best' + lv), 0);
+        b.kind = 1; b.enabled = lv <= unlocked; b.locked = !b.enabled; b.done = best > 0;
+        b.star = getInt(pkey(diff, 'star' + lv), 0) > 0;
+        b.sub = b.locked ? 'LOCKED' : NAMES[lv];
+        b.lines = [(best > 0 && !b.locked) ? 'best ' + fmt(best) : ''];
+        buttons.push(b);
+      }
+      const prev = Btn(60, 360, 130, 40, '< Prev World', () => { selectPage--; setState('SELECT'); });
+      prev.enabled = selectPage > 0;
+      const next = Btn(610, 360, 130, 40, 'Next World >', () => { selectPage++; setState('SELECT'); });
+      next.enabled = selectPage < 4;
+      buttons.push(prev, next);
+      buttons.push(Btn(cx - 175, 420, 150, 40, 'Main Menu', () => setState('MENU')));
+      buttons.push(Btn(cx + 25, 420, 150, 40, 'Change Mode', () => setState('MODE')));
+      break;
+    }
+    case 'PLAYING':                                    // the 4 buttons in the top-right corner
+      buttons.push(icon(600, 4, soundOn ? 'Sound ON (M)' : 'Sound OFF (M)', () => { setSound(!soundOn); setState('PLAYING'); fade = 0; }));
+      buttons.push(icon(636, 1, 'Pause (P)', () => setState('PAUSED')));
+      buttons.push(icon(672, 2, 'Restart level (R)', () => startLevel(level)));
+      buttons.push(icon(708, 3, 'Level select', () => openSelect()));
+      break;
+    case 'PAUSED':
+      buttons.push(Btn(cx - 125, 165, 250, 42, 'Resume', () => setState('PLAYING')));
+      buttons.push(Btn(cx - 125, 213, 250, 42, 'Restart Level', () => startLevel(level)));
+      buttons.push(Btn(cx - 125, 261, 250, 42, 'Level Select', () => openSelect()));
+      buttons.push(Btn(cx - 125, 309, 250, 42, 'Restart Game', () => askRestartMode()));
+      buttons.push(Btn(cx - 125, 357, 250, 42, 'Main Menu', () => setState('MENU')));
+      break;
+    case 'COMPLETE':
+      buttons.push(Btn(220, 350, 110, 44, 'Next', () => startLevel(level + 1)));
+      buttons.push(Btn(345, 350, 110, 44, 'Replay', () => startLevel(level)));
+      buttons.push(Btn(470, 350, 110, 44, 'Levels', () => openSelect()));
+      break;
+    case 'WIN':
+      buttons.push(Btn(cx - 130, 350, 260, 46, 'Play ' + MODES[diff] + ' Again', () => { resetMode(diff); startLevel(1); }));
+      buttons.push(Btn(cx - 130, 404, 260, 40, 'Choose Another Mode', () => setState('MODE')));
+      break;
+    default: break;
+  }
+}
+
+function icon(x, ic, tip, action) { const b = Btn(x, 7, 30, 28, tip, action); b.kind = 3; b.icon = ic; return b; }
+function openSelect() { selectPage = world(level); setState('SELECT'); }
+
+function dialog(title, message, labels, actions) {
+  if (state !== 'DIALOG') returnState = (state === 'PLAYING') ? 'PAUSED' : state;
+  state = 'DIALOG';
+  dialogTitle = title; dialogMsg = message;
+  buttons = [];
+  const n = labels.length, bw = (n === 3) ? 126 : 160, gap = 12;
+  const x = W / 2 - (n * bw + (n - 1) * gap) / 2;
+  for (let i = 0; i < n; i++) buttons.push(Btn(x + i * (bw + gap), 330, bw, 44, labels[i], actions[i]));
+}
+function askRestartMode() {
+  dialog('Restart the game?', 'This erases your ' + MODES[diff] + ' progress and\nbest times. You begin again at Level 1.',
+    ['Yes, restart', 'Cancel'],
+    [() => { resetMode(diff); startLevel(1); }, () => setState(returnState)]);
+}
+function askNewGame() {
+  dialog('Start a new game?', 'Erase progress in ' + MODES[diff] + ' mode only,\nor in every mode?',
+    ['This Mode', 'Everything', 'Cancel'],
+    [() => { resetMode(diff); startLevel(1); }, () => { resetAll(); startLevel(1); }, () => setState(returnState)]);
+}
+
+function click(mx, my) {
+  const list = buttons.slice();
+  for (const b of list) {
+    if (b.enabled && mx >= b.x && mx < b.x + b.w && my >= b.y && my < b.y + b.h) { beep(600, 40); b.action(); return true; }
+  }
+  return false;
+}
+
+function startLevel(n) {
+  level = Math.max(1, Math.min(TOTAL, n));
+  levelFrames = 0; levelDeaths = 0;
+  left = right = jump = false;
+  buildLevel(level);
+  setState('PLAYING');
+}
+function respawn() { buildLevel(level); }
+
+function completeLevel() {
+  perfect = coins.length > 0 && coinsGot === coins.length;
+  if (sim) { state = (level === TOTAL) ? 'WIN' : 'COMPLETE'; return; }
+  const ms = levelFrames * 16;
+  const best = getInt(pkey(diff, 'best' + level), 0);
+  newBest = (best === 0 || ms < best);
+  if (newBest) putInt(pkey(diff, 'best' + level), Math.max(1, ms));
+  if (perfect) putInt(pkey(diff, 'star' + level), 1);
+  if (level < TOTAL && unlocked < level + 1) { unlocked = level + 1; putInt(pkey(diff, 'unlocked'), unlocked); }
+  melody(523, 659, 784, 1047);
+  setState(level === TOTAL ? 'WIN' : 'COMPLETE');
+}
+
+function die() {
+  if (deadTimer > 0) return;
+  deaths++; levelDeaths++; deadTimer = 30;
+  if (sim) return;
+  putInt(pkey(diff, 'deaths'), deaths);
+  shake = 12;
+  beep(110, 220);
+  for (let i = 0; i < 40; i++) {
+    particles.push({ x: px + PW / 2, y: py + PH / 2, vx: rnd() * 9 - 4.5, vy: rnd() * -9 - 1, life: 30 + Math.floor(rnd() * 25), size: 5,
+      c: (i % 3 === 0) ? C(250, 225, 200) : (i % 3 === 1 ? C(220, 40, 40) : C(60, 8, 14)) });
+  }
+}
+function dust(x, y, n) {
+  if (sim) return;
+  for (let i = 0; i < n; i++) {
+    particles.push({ x: x + rnd() * 10 - 5, y: y, vx: rnd() * 3 - 1.5, vy: -rnd() * 1.5, life: 14 + Math.floor(rnd() * 8), size: 3, c: C(230, 220, 205, 170) });
+  }
+}
+
+// hooks filled in by the browser part (sound etc.)
+const hooks = { fullscreen: null };
+let beep = function () {}, melody = function () {};
+
+// =====================================================================
+//  LEVEL BUILDING - helpers
+// =====================================================================
+function easy() { return diff === 0; }
+function imp() { return diff === 2; }
+function S() { return diff === 0 ? 0.75 : diff === 1 ? 1.0 : 1.3; }                  // trap speed
+function per(base) { return Math.round(base / S()); }                                  // faster mode = shorter period
+function lon(base) { return Math.round(base * (diff === 0 ? 0.75 : diff === 1 ? 1.0 : 1.25)); }   // laser ON time
+function windPow() { return diff === 0 ? 1.4 : diff === 1 ? 1.8 : 2.3; }
+
+function plat(x, y, w, h) { const p = new Platform(x, y, w, h); platforms.push(p); return p; }
+function ground(x1, x2) { return plat(x1, 440, x2 - x1, 60); }
+function pl(x, y, w) { return plat(x, y, w, 15); }
+function spike(x, y) { const s = new Spike(x, y); spikes.push(s); return s; }
+function spk(x) { return spike(x, 410); }                                              // spike on the floor
+function hid(x) { const s = spike(x, 410); s.visible = false; return s; }              // hidden floor spike
+function ceil(x) { const s = spike(x, 44); s.pointDown = true; return s; }             // ceiling spike (can fall)
+function door(x, y, fake) { const d = new Door(x, y, fake); doors.push(d); return d; }
+function exit(x) { return door(x, 390, false); }
+function coin(x, y) { coins.push(new Coin(x, y)); }
+function saw(sx, sy, ex, ey, speed) { saws.push(new Saw(sx, sy, ex, ey, speed)); }
+function orbitSaw(cx, cy, rad, spd, start) { saws.push(Saw.orbiting(cx, cy, rad, spd, start)); }
+function spring(x) { springs.push(R(x, 425, 40, 15)); }
+function key(x, y) { keys.push(new Key(x, y)); }
+function orb(x, y) { orbs.push(new Orb(x, y)); }
+function laser(x, y, w, h, period, on, phase) { lasers.push(new Laser(R(x, y, w, h), period, on, phase)); }
+function wall(x) { lasers.push(new Laser(R(x, 44, 10, 396), 1, 1, 0)); }               // laser that never switches off
+function crusher(x, floorY, upTime, phase) { crushers.push(new Crusher(x, floorY, upTime, phase)); }
+function cannon(x, y, dir, period, phase, speed) { cannons.push(new Cannon(x, y, dir, period, phase, speed)); }
+function dropper(x, period, phase, speed) { droppers.push(new Dropper(x, period, phase, speed)); }
+function portal(x, y, tx, ty, bad) { portals.push(new Portal(R(x, y, 30, 40), tx, ty, bad)); }
+function zone(x, y, w, h, type) { zones.push(new Zone(R(x, y, w, h), type)); }
+function trap(x, a) { const t = new Trap(R(x, 0, 10, 500), a); traps.push(t); return t; }
+function trapRect(x, y, w, h, a) { const t = new Trap(R(x, y, w, h), a); traps.push(t); return t; }
+function button(x, surfaceY, a) {                                                       // floor switch
+  const t = new Trap(R(x, surfaceY - 14, 30, 14), a);
+  t.button = true; t.required = true; traps.push(t); return t;
+}
+function hs(x) { const s = hid(x); trap(x - 50, show(s)); }          // hidden spike, wakes up 50px before it (you run right)
+function hsL(x) { const s = hid(x); trap(x + 60, show(s)); }         // same, but for a player running left
+function fs(x) { const s = ceil(x); trap(x - 50, drop(s)); }         // falling ceiling spike
+function fsL(x) { const s = ceil(x); trap(x + 60, drop(s)); }
+function vLasers(xs, ph, period, on) { for (let i = 0; i < xs.length; i++) laser(xs[i], 44, 10, 396, period, on, ph[i]); }
+
+// ---- things a trap can do (they only remember list positions, so a copy of the game still works) ----
+function show(s) { const i = spikes.indexOf(s); return () => { spikes[i].visible = true; }; }
+function drop(s) { const i = spikes.indexOf(s); return () => { spikes[i].falling = true; }; }
+function remove(p) { const i = platforms.indexOf(p); return () => { platforms[i].gone = true; }; }
+function appear(p) { const i = platforms.indexOf(p); return () => { platforms[i].gone = false; }; }
+function moveDoor(d, x, y) { const i = doors.indexOf(d); return () => { const dd = doors[i]; dd.x = x; dd.y = y; }; }
+function addFake(x, y) { return () => { doors.push(new Door(x, y, true)); }; }
+function all() { const as = Array.prototype.slice.call(arguments); return () => { for (const a of as) a(); }; }
+
+function upT() { return diff === 0 ? 70 : diff === 1 ? 50 : 34; }
+
+function buildLevel(n) {
+  platforms = []; spikes = []; doors = []; traps = []; saws = []; springs = []; coins = []; keys = []; orbs = [];
+  bullets = []; lasers = []; crushers = []; cannons = []; droppers = []; portals = []; zones = [];
+  lava = null; chaser = null; dark = false; invert = false; mirrorOn = false; lightR = 110; windPowSet = 1.5;
+  px = 40; py = 400; vx = 0; vy = 0; facing = 1;
+  onGround = false; standingOn = null; deadTimer = 0; coinsGot = 0; landTimer = 0; coyote = 0;
+  jumpBuf = 0; airJumps = 0; portalCd = 0; canCut = false; clock = 0; msgTimer = 0; visited = 0;
+  levelHint = HINTS[n]; tag = '';
+  LEVELS[n]();
+  applyDifficulty();
+}
+
+// difficulty tweaks that are applied to everything that was just built
+function applyDifficulty() {
+  const fall = [16, 22, 26], inset = [8, 5, 4], sawR = [15, 18, 20];
+  for (const s of spikes) { s.speed = fall[diff]; s.inset = inset[diff]; }
+  for (const s of saws) s.r = sawR[diff];
+  for (const p of platforms) { if (p.crumble) p.crumbleTime = diff === 0 ? 48 : diff === 1 ? 30 : 22; }
+}
+    // =============================================================================
+    //  THE 50 LEVELS - every level is built differently in EASY, NORMAL and IMPOSSIBLE
+    // =============================================================================
+
+    // =================== WORLD 1: EMBER CAVES (classic traps) ===================
+    function lvl1() {
+        tag = "Hidden Spikes";
+        ground(0, 800); exit(740);
+        if (easy()) spk(430);                                            // Easy: one spike you can SEE
+        else if (diff === 1) { hs(280); hs(450); hs(600); }               // Normal: three hidden ones
+        else for (const x of [190, 260, 380, 450, 530, 610, 680]) hs(x);   // Impossible: a minefield
+        coin(250, 380); coin(556, 380);
+        if (imp()) coin(420, 300);
+    }
+
+    function lvl2() {
+        tag = "Vanishing Floor";
+        let segs = easy() ? [[300, 110]]
+                : diff === 1 ? [[260, 120], [520, 120]]
+                : [[200, 120], [380, 130], [570, 120]];
+        let c = 0;
+        for (const s of segs) {
+            ground(c, s[0]);
+            let m = plat(s[0], 440, s[1], 60);
+            trap(s[0] - 30, remove(m));
+            c = s[0] + s[1];
+        }
+        ground(c, 800); exit(750);
+        coin(353, 330);
+        if (imp()) coin(445, 320);
+    }
+
+    function lvl3() {
+        tag = "Falling Spikes";
+        ground(0, 800); exit(740);
+        if (easy()) fs(450);
+        else if (diff === 1) { fs(300); fs(480); hs(650); }
+        else { for (const x of [250, 340, 450, 540, 630]) fs(x); hs(700); }
+        coin(560, 380); coin(350, 350);
+    }
+
+    function lvl4() {
+        tag = "Runaway Door";
+        ground(0, 800);
+        if (easy()) {
+            pl(430, 350, 160); let d = exit(720);
+            spk(260); trap(640, moveDoor(d, 480, 300));
+            coin(520, 330); coin(150, 380);
+        } else if (diff === 1) {
+            pl(450, 340, 120); let d = exit(720);
+            hs(300); trap(600, moveDoor(d, 500, 290));
+            coin(540, 320); coin(150, 380);
+        } else {                                                         // the door runs away TWICE
+            pl(450, 340, 120); pl(640, 250, 110);
+            let d = exit(720);
+            hs(250); fs(380);
+            trap(600, moveDoor(d, 500, 290));
+            trapRect(450, 290, 120, 50, moveDoor(d, 690, 200));
+            coin(540, 320); coin(690, 220);
+        }
+    }
+
+    function lvl5() {
+        tag = "Fake Doors";
+        ground(0, 800); door(720, 390, true);
+        if (easy()) { px = 150; exit(10); hsL(70); coin(300, 380); coin(400, 380); }
+        else if (diff === 1) { px = 250; exit(10); hsL(160); hsL(70); coin(400, 380); coin(180, 350); }
+        else { px = 330; exit(10); door(600, 390, true); hsL(260); hsL(170); fsL(90); coin(230, 350); coin(440, 380); }
+    }
+
+    function lvl6() {
+        tag = "Moving Platforms";
+        if (easy()) {
+            ground(0, 250); ground(550, 800);
+            pl(250, 420, 90).slideX(250, 460, 1.6);
+            exit(720); coin(400, 320);
+        } else if (diff === 1) {
+            ground(0, 250); ground(550, 800);
+            pl(250, 420, 90).slideX(250, 460, 2);
+            exit(720); fs(640); coin(400, 320);
+        } else {                                                         // two pits, two platforms
+            ground(0, 200); ground(380, 470); ground(680, 800);
+            pl(200, 420, 90).slideX(200, 290, 2.4);
+            pl(470, 420, 90).slideX(470, 590, 2.6);
+            exit(745); fs(420); hs(720);
+            coin(300, 330); coin(560, 330);
+        }
+    }
+
+    function lvl7() {
+        tag = "Springs";
+        ground(0, 800); pl(400, 230, 220); spring(300);
+        if (easy()) {
+            door(540, 180, false);
+            hs(150); coin(380, 250); coin(200, 380);
+        } else if (diff === 1) {
+            door(540, 180, false); door(720, 390, true);
+            hs(150); coin(380, 250); coin(200, 380);
+        } else {                                                         // a saw patrols the high platform
+            door(590, 180, false); door(720, 390, true); door(120, 390, true);
+            saw(430, 212, 540, 212, 2.1);
+            hs(150); fs(450);
+            coin(380, 250); coin(520, 150);
+        }
+    }
+
+    function lvl8() {
+        tag = "Saws";
+        ground(0, 800);
+        if (easy()) {
+            exit(740);
+            saw(250, 420, 420, 420, 2.2); saw(600, 250, 600, 415, 2.2);
+            coin(330, 340); coin(680, 380);
+        } else if (diff === 1) {
+            exit(730);
+            saw(200, 420, 430, 420, 3); saw(620, 250, 620, 415, 3); hs(520);
+            coin(320, 330); coin(680, 380);
+        } else {
+            exit(750);
+            saw(130, 420, 250, 420, 3.2); saw(330, 420, 450, 420, 3.6);
+            saw(560, 250, 560, 415, 3.2); orbitSaw(660, 380, 50, 0.045, 0);
+            hs(500);
+            coin(290, 330); coin(500, 330);
+        }
+    }
+
+    function lvl9() {
+        tag = "Crumbling Stones";
+        if (easy()) {
+            ground(0, 110); pl(150, 390, 100);
+            pl(290, 340, 100).asCrumble(); pl(430, 290, 100).asCrumble(); pl(570, 240, 100);
+            pl(700, 190, 100); door(740, 140, false);
+            coin(325, 300); coin(465, 250);
+        } else if (diff === 1) {
+            ground(0, 110); pl(150, 390, 90);
+            pl(290, 340, 90).asCrumble(); pl(430, 290, 90).asCrumble(); pl(570, 240, 90).asCrumble();
+            pl(700, 190, 100); door(740, 140, false);
+            let f = ceil(620); trapRect(575, 100, 8, 140, drop(f));
+            coin(325, 300); coin(465, 250);
+        } else {                                                         // narrow stones, all crumble
+            ground(0, 100); pl(135, 390, 70);
+            pl(250, 340, 65).asCrumble(); pl(360, 290, 65).asCrumble(); pl(470, 240, 65).asCrumble();
+            pl(580, 190, 65).asCrumble(); pl(690, 140, 65).asCrumble();
+            pl(745, 120, 55); door(765, 70, false);
+            let f = ceil(480); trapRect(440, 100, 8, 140, drop(f));
+            coin(275, 300); coin(495, 200);
+        }
+    }
+
+    function lvl10() {
+        tag = "Fake Platforms";
+        if (easy()) {
+            ground(0, 190); ground(610, 800);
+            pl(230, 410, 90); pl(350, 410, 90).asFake(); pl(470, 410, 90);
+            exit(730); coin(375, 300);
+        } else if (diff === 1) {
+            ground(0, 190); ground(610, 800);
+            pl(240, 410, 70); pl(350, 410, 70).asFake(); pl(460, 410, 70);
+            exit(730); saw(250, 360, 550, 360, 2.5); hs(660); coin(355, 300);
+        } else {                                                         // five stones: real, fake, real, fake, real
+            ground(0, 160); ground(650, 800);
+            pl(200, 410, 55); pl(290, 410, 55).asFake(); pl(380, 410, 55);
+            pl(470, 410, 55).asFake(); pl(560, 410, 55);
+            exit(745); saw(230, 350, 520, 350, 3); hs(700);
+            coin(400, 300);
+        }
+    }
+
+    // =================== WORLD 2: SHADOW KEEP (mind games) ===================
+    function lvl11() {
+        tag = "Keys & Locks";
+        ground(0, 800);
+        if (easy()) {
+            let d = exit(200); d.locked = true;
+            pl(560, 350, 120); key(610, 318);
+            hs(380); coin(300, 380); coin(480, 380);
+        } else if (diff === 1) {
+            let d = exit(130); d.locked = true;
+            pl(650, 350, 120); key(700, 318);
+            hs(260); fs(430); hs(590);
+            coin(330, 370); coin(520, 380);
+        } else {                                                         // the key is up on two steps
+            let d = exit(100); d.locked = true;
+            pl(450, 370, 80); pl(580, 300, 80); key(612, 268);
+            hs(240); fs(360); hs(520); saw(620, 420, 720, 420, 3);
+            coin(350, 370); coin(490, 330);
+        }
+    }
+
+    function lvl12() {
+        tag = "Blinking Platforms";
+        if (easy()) {
+            ground(0, 150); ground(650, 800); exit(740);
+            for (let i = 0; i < 4; i++) pl(180 + 115 * i, 425, 90).blink(150, 120, 30 * i);
+            coin(400, 330);
+        } else if (diff === 1) {
+            ground(0, 150); ground(650, 800); exit(740);
+            for (let i = 0; i < 5; i++) pl(170 + 100 * i, 425, 70).blink(150, 90, 30 * i);
+            coin(400, 330);
+        } else {                                                         // narrow, zig-zag, fast
+            ground(0, 100); ground(740, 800); exit(755);
+            for (let i = 0; i < 7; i++) pl(125 + 88 * i, (i % 2 === 0) ? 420 : 375, 55).blink(150, 66, 26 * i);
+            coin(400, 300);
+        }
+    }
+
+    function lvl13() {
+        tag = "Darkness";
+        dark = true;
+        if (easy()) {
+            lightR = 150; ground(0, 800); exit(740);
+            hs(250); hs(400); hs(560);
+            coin(320, 360);
+        } else if (diff === 1) {
+            lightR = 105; ground(0, 800); exit(730);
+            hs(230); hs(360); spk(470); hs(580);
+            saw(650, 250, 650, 415, 2.4);
+            coin(300, 360); coin(520, 360);
+        } else {
+            lightR = 85; ground(0, 400); ground(480, 800); exit(750);
+            hs(170); hs(290); spk(240); hs(560); hs(640);
+            saw(330, 250, 330, 415, 2.8); saw(700, 250, 700, 415, 2.8);
+            coin(440, 330); coin(600, 350);
+        }
+    }
+
+    function lvl14() {
+        tag = "Laser Beams";
+        ground(0, 800);
+        if (easy()) {
+            exit(740);
+            vLasers([250, 430, 610], [0, 40, 80], 130, 40);
+            coin(340, 380);
+        } else if (diff === 1) {
+            exit(740);
+            vLasers([200, 330, 460, 590], [0, 40, 80, 20], 120, 50);
+            coin(265, 380); coin(525, 380);
+        } else {
+            exit(760);
+            vLasers([160, 250, 340, 430, 520, 610, 700], [0, 25, 50, 75, 100, 15, 40], 110, 55);
+            hs(300); coin(295, 380); coin(565, 380);
+        }
+    }
+
+    function lvl15() {
+        tag = "Teleporters";
+        ground(0, 800);
+        if (easy()) {
+            exit(730);
+            portal(205, 400, 480, 410, false);
+            hs(540); coin(300, 330);
+        } else if (diff === 1) {
+            exit(730);
+            saw(380, 90, 380, 420, 2.2);
+            portal(205, 400, 480, 410, false); portal(615, 400, 50, 410, true);
+            hs(540); coin(300, 330); coin(670, 380);
+        } else {
+            exit(745);
+            saw(330, 90, 330, 420, 2.6); saw(560, 90, 560, 420, 2.8);
+            portal(130, 400, 40, 410, true);
+            portal(210, 400, 420, 410, false);
+            portal(500, 400, 40, 410, true);
+            portal(430, 400, 620, 410, false);
+            hs(480); hs(680);
+            coin(300, 330); coin(640, 380);
+        }
+    }
+
+    function lvl16() {
+        tag = "Mirrored Controls";
+        if (easy()) {
+            ground(0, 400); ground(470, 800); exit(740);
+            zone(280, 44, 200, 396, 3);
+            hs(330); coin(350, 360);
+        } else if (diff === 1) {
+            ground(0, 430); ground(520, 800); exit(730);
+            zone(230, 44, 390, 396, 3);
+            hs(310); hs(590); coin(350, 360); coin(580, 380);
+        } else {
+            ground(0, 330); ground(420, 520); ground(620, 800); exit(750);
+            zone(150, 44, 500, 396, 3);
+            hs(230); hs(470); hs(700); saw(560, 300, 560, 415, 2.4);
+            coin(375, 340); coin(570, 340);
+        }
+    }
+
+    function lvl17() {
+        tag = "Conveyor Belts";
+        if (easy()) {
+            ground(0, 100); plat(100, 440, 220, 60).belt(-1.5);
+            plat(400, 440, 200, 60).belt(1.6); ground(600, 800);
+            spk(650); exit(745); coin(200, 360); coin(500, 360);
+        } else if (diff === 1) {
+            ground(0, 100); plat(100, 440, 220, 60).belt(-2.2);
+            plat(400, 440, 200, 60).belt(2.4); ground(600, 800);
+            spk(640); spk(700); exit(745); coin(200, 360); coin(500, 360);
+        } else {
+            ground(0, 80); plat(80, 440, 170, 60).belt(-2.8);
+            plat(330, 440, 170, 60).belt(3.0);
+            plat(570, 440, 150, 60).belt(-2.6);
+            ground(720, 800);
+            spk(440); spk(640); saw(600, 250, 600, 415, 2.4);
+            exit(755); coin(160, 360); coin(410, 360);
+        }
+    }
+
+    function lvl18() {
+        tag = "Cannons";
+        ground(0, 800);
+        if (easy()) {
+            exit(700);
+            cannon(790, 420, -1, per(110), 0, 3.6);
+            coin(300, 340);
+        } else if (diff === 1) {
+            exit(700);
+            cannon(790, 420, -1, 75, 0, 5); cannon(790, 378, -1, 75, 37, 5);
+            coin(300, 340); coin(520, 380);
+        } else {
+            exit(720);
+            cannon(790, 420, -1, 64, 0, 5.6); cannon(790, 378, -1, 64, 32, 5.6);
+            cannon(790, 336, -1, 80, 16, 5.6); cannon(10, 420, 1, 90, 20, 4.8);
+            coin(300, 340); coin(520, 300);
+        }
+    }
+
+    function lvl19() {
+        tag = "Twin Doors";
+        ground(0, 800);
+        if (easy()) {
+            let a = door(650, 390, true); let b = door(720, 390, false);
+            a.tell = true; hs(400); coin(320, 380);
+        } else if (diff === 1) {
+            let a = door(640, 390, false); let b = door(715, 390, true);
+            b.tell = true;
+            saw(240, 420, 400, 420, 2.8); hs(500); fs(560);
+            coin(320, 330); coin(610, 380);
+        } else {                                                         // three doors, one is real
+            let a = door(600, 390, true); let b = door(665, 390, true); let c = door(730, 390, false);
+            a.tell = true; b.tell = true;
+            saw(200, 420, 330, 420, 3.2); hs(400); fs(470); hs(540);
+            orbitSaw(620, 330, 45, 0.04, 0);
+            coin(270, 330); coin(440, 380);
+        }
+    }
+
+    function lvl20() {
+        tag = "Dark Gauntlet";
+        dark = true;
+        if (easy()) {
+            lightR = 160; ground(0, 250); ground(560, 800);
+            pl(250, 420, 90).slideX(250, 470, 1.6);
+            exit(745); coin(410, 340);
+        } else if (diff === 1) {
+            lightR = 120; ground(0, 250); ground(560, 800);
+            pl(250, 420, 90).slideX(250, 470, 2);
+            saw(300, 330, 420, 330, 2.2); hs(620); fs(690);
+            exit(745); coin(410, 340);
+        } else {
+            lightR = 90; ground(0, 160); ground(740, 800);
+            pl(160, 420, 80).slideX(160, 250, 2.4);
+            ground(330, 420);
+            pl(420, 420, 80).slideX(420, 580, 2.8);
+            saw(200, 340, 330, 340, 2.6); orbitSaw(660, 340, 55, 0.045, 0);
+            exit(760); coin(370, 340); coin(520, 340);
+        }
+    }
+
+    // =================== WORLD 3: FROZEN ABYSS (physics) ===================
+    function lvl21() {
+        tag = "Ice";
+        if (easy()) {
+            ground(0, 380).asIce(); ground(470, 800).asIce(); exit(740);
+            hs(640); coin(430, 340);
+        } else if (diff === 1) {
+            ground(0, 380).asIce(); ground(480, 800).asIce(); exit(740);
+            hs(250); hs(640); coin(430, 340); coin(560, 380);
+        } else {
+            ground(0, 300).asIce(); ground(400, 560).asIce(); ground(650, 800).asIce(); exit(760);
+            hs(190); hs(470); hs(700); saw(430, 250, 430, 415, 2.4);
+            coin(350, 330); coin(605, 330);
+        }
+    }
+
+    function lvl22() {
+        tag = "Low Gravity";
+        if (easy()) {
+            ground(0, 400); ground(480, 800); exit(740);
+            zone(260, 44, 300, 396, 0);
+            for (let x = 290; x <= 530; x += 60) { let c = spike(x, 44); c.pointDown = true; }
+            coin(440, 330);
+        } else if (diff === 1) {
+            ground(0, 400); ground(500, 800); exit(740);
+            zone(220, 44, 420, 396, 0);
+            for (let x = 250; x <= 610; x += 30) { let c = spike(x, 44); c.pointDown = true; }
+            hs(670); coin(450, 330);
+        } else {
+            ground(0, 320); ground(410, 520); ground(610, 800); exit(760);
+            zone(150, 44, 520, 396, 0);
+            for (let x = 180; x <= 640; x += 30) { let c = spike(x, 44); c.pointDown = true; }
+            spk(460); hs(700); saw(560, 300, 560, 415, 2.4);
+            coin(365, 330); coin(565, 330);
+        }
+    }
+
+    function lvl23() {
+        tag = "Jump Orbs";
+        if (easy()) {
+            ground(0, 200); ground(560, 800); exit(740);
+            orb(325, 372); orb(425, 340); orb(470, 372);
+            coin(380, 300);
+        } else if (diff === 1) {
+            ground(0, 200); ground(620, 800); exit(740);
+            orb(325, 372); orb(475, 372);
+            hs(690); coin(560, 300);
+        } else {
+            ground(0, 150); ground(690, 800); exit(755);
+            orb(290, 372); orb(438, 372); orb(586, 372);
+            orbitSaw(440, 290, 40, 0.05, 0);
+            hs(720); coin(510, 280);
+        }
+    }
+
+    function lvl24() {
+        tag = "Elevators";
+        if (easy()) {
+            ground(0, 200);
+            pl(240, 430, 90).slideY(200, 430, 1.1);
+            plat(380, 200, 420, 40);
+            exit(745).y = 150;
+            coin(340, 280);
+        } else if (diff === 1) {
+            ground(0, 200);
+            pl(240, 430, 80).slideY(200, 430, 1.4);
+            pl(400, 400, 80).slideY(170, 400, 1.2);
+            plat(540, 190, 260, 50);
+            exit(745).y = 140;
+            let h = hid(620); trapRect(580, 100, 10, 90, show(h)); h.y = 160;
+            coin(340, 250); coin(470, 160);
+        } else {
+            ground(0, 150);
+            pl(190, 430, 70).slideY(250, 430, 1.6);
+            pl(320, 380, 70).slideY(180, 380, 1.5);
+            pl(450, 330, 70).slideY(130, 330, 1.7);
+            plat(590, 140, 210, 40);
+            exit(745).y = 90;
+            let h = hid(650); trapRect(610, 60, 10, 80, show(h)); h.y = 110;
+            saw(610, 100, 730, 100, 2.4);
+            coin(225, 300); coin(485, 200);
+        }
+    }
+
+    function lvl25() {
+        tag = "Wind";
+        zone(250, 44, 450, 396, 2);
+        windPowSet = windPow();
+        if (easy()) {
+            ground(0, 420); ground(500, 800); exit(745);
+            coin(455, 330);
+        } else if (diff === 1) {
+            ground(0, 420); ground(504, 600); ground(670, 800); exit(745);
+            hs(540); coin(455, 330); coin(635, 330);
+        } else {
+            ground(0, 380); ground(455, 540); ground(615, 690); ground(760, 800); exit(770);
+            hs(500); hs(650); coin(417, 330); coin(577, 330);
+        }
+    }
+
+    function lvl26() {
+        tag = "Ice + Cannons";
+        if (easy()) {
+            ground(0, 100).asIce(); ground(690, 800).asIce();
+            pl(140, 400, 120).asIce(); pl(310, 360, 120).asIce(); pl(480, 400, 120).asIce();
+            exit(745); cannon(790, 334, -1, 120, 0, 3.4);
+            coin(360, 300);
+        } else if (diff === 1) {
+            ground(0, 100).asIce(); ground(690, 800).asIce();
+            pl(150, 400, 100).asIce(); pl(320, 360, 100).asIce(); pl(490, 400, 100).asIce();
+            exit(745);
+            cannon(790, 334, -1, per(90), 0, 4); cannon(790, 372, -1, per(90), 45, 4);
+            coin(360, 300);
+        } else {
+            ground(0, 90).asIce(); ground(710, 800).asIce();
+            pl(125, 400, 70).asIce(); pl(245, 350, 70).asIce(); pl(365, 400, 70).asIce();
+            pl(485, 340, 70).asIce(); pl(605, 400, 70).asIce();
+            exit(760);
+            cannon(790, 324, -1, 70, 0, 4.8); cannon(790, 372, -1, 70, 35, 4.8); cannon(10, 372, 1, 90, 20, 4.4);
+            coin(280, 300); coin(520, 290);
+        }
+    }
+
+    function lvl27() {
+        tag = "Orb Chain";
+        if (easy()) {
+            ground(0, 130); ground(670, 800); exit(740);
+            for (let x = 130; x < 670; x += 30) spk(x);
+            orb(270, 372); orb(418, 372); orb(566, 372); orb(344, 330); orb(492, 330);
+            coin(340, 290);
+        } else if (diff === 1) {
+            ground(0, 130); ground(670, 800); exit(740);
+            for (let x = 130; x < 670; x += 30) spk(x);
+            orb(270, 372); orb(418, 372); orb(566, 372);
+            coin(340, 290);
+        } else {
+            ground(0, 120); ground(750, 800); exit(770);
+            for (let x = 120; x < 750; x += 30) spk(x);
+            orb(248, 372); orb(396, 372); orb(544, 372); orb(692, 372);
+            coin(322, 290); coin(470, 290);
+        }
+    }
+
+    function lvl28() {
+        tag = "Elevator + Lasers";
+        if (easy()) {
+            ground(0, 250);
+            pl(280, 420, 90).slideY(190, 420, 1.0);
+            plat(410, 190, 390, 50);
+            laser(260, 300, 140, 8, 150, lon(40), 0);
+            exit(745).y = 140; coin(320, 260);
+        } else if (diff === 1) {
+            ground(0, 250);
+            pl(280, 420, 80).slideY(190, 420, 1.2);
+            plat(400, 190, 400, 50);
+            laser(260, 300, 140, 8, 150, lon(40), 0); laser(260, 240, 140, 8, 150, lon(40), 0);
+            exit(745).y = 140;
+            let h = hid(560); trapRect(520, 100, 10, 90, show(h)); h.y = 160;
+            coin(320, 270);
+        } else {
+            ground(0, 200);
+            pl(230, 430, 80).slideY(240, 430, 1.4);
+            pl(420, 390, 80).slideY(160, 390, 1.4);
+            plat(560, 170, 240, 50);
+            laser(215, 350, 130, 8, 170, lon(40), 0); laser(215, 300, 130, 8, 170, lon(40), 0);
+            laser(400, 300, 130, 8, 170, lon(40), 60); laser(400, 240, 130, 8, 170, lon(40), 60);
+            exit(745).y = 120;
+            let h = hid(620); trapRect(580, 80, 10, 90, show(h)); h.y = 140;
+            coin(280, 300); coin(480, 200);
+        }
+    }
+
+    function lvl29() {
+        tag = "Snowstorm";
+        dark = true;
+        if (easy()) {
+            lightR = 165; ground(0, 300).asIce(); ground(370, 800).asIce(); exit(745);
+            hs(520); coin(340, 340);
+        } else if (diff === 1) {
+            lightR = 125; ground(0, 300).asIce(); ground(380, 800).asIce(); exit(745);
+            hs(480); spk(580); hs(660); saw(520, 250, 520, 415, 2.2);
+            coin(340, 340);
+        } else {
+            lightR = 90; ground(0, 250).asIce(); ground(340, 540).asIce(); ground(630, 800).asIce(); exit(765);
+            hs(150); hs(450); spk(570); hs(700); saw(400, 250, 400, 415, 2.6); saw(690, 250, 690, 415, 2.6);
+            coin(295, 330); coin(585, 330);
+        }
+    }
+
+    function lvl30() {
+        tag = "Final Freeze";
+        if (easy()) {
+            ground(0, 150).asIce(); ground(650, 800).asIce();
+            zone(150, 44, 500, 396, 1); windPowSet = 1.0;
+            orb(250, 372); orb(340, 350); orb(430, 372); orb(520, 350);
+            exit(745); coin(390, 280);
+        } else if (diff === 1) {
+            ground(0, 150).asIce(); ground(650, 800).asIce();
+            zone(150, 44, 500, 396, 1); windPowSet = 1.0;
+            orb(290, 372); orb(420, 372); orb(550, 372);
+            orbitSaw(420, 330, 70, 0.035, 0);
+            hs(700); exit(745); coin(350, 280);
+        } else {
+            ground(0, 150).asIce(); ground(650, 800).asIce();
+            orb(301, 383); orb(449, 398); orb(597, 413);                 // the chain sinks a little each time
+            orbitSaw(375, 240, 50, 0.05, 0); orbitSaw(523, 250, 50, -0.05, 2);
+            hs(700); hs(745); exit(770); coin(449, 300);
+        }
+    }
+
+    // =================== WORLD 4: TOXIC DEPTHS (heavy machinery) ===================
+
+    function lvl31() {
+        tag = "Crushers";
+        ground(0, 800);
+        if (easy()) {
+            exit(745);
+            crusher(260, 440, upT(), 0); crusher(500, 440, upT(), 50);
+            coin(380, 380);
+        } else if (diff === 1) {
+            exit(745);
+            crusher(220, 440, upT(), 0); crusher(380, 440, upT(), 40); crusher(540, 440, upT(), 80);
+            coin(330, 380); coin(490, 380);
+        } else {
+            exit(765);
+            crusher(150, 440, upT(), 0); crusher(280, 440, upT(), 30); crusher(410, 440, upT(), 60);
+            crusher(540, 440, upT(), 20); crusher(670, 440, upT(), 50);
+            hs(220); coin(345, 380); coin(605, 380);
+        }
+    }
+
+    function lvl32() {
+        tag = "Spike Rain";
+        ground(0, 800);
+        if (easy()) {
+            exit(745);
+            for (let i = 0; i < 4; i++) dropper(200 + 140 * i, 110, i * 27, 4.5);
+            coin(330, 380);
+        } else if (diff === 1) {
+            exit(745);
+            for (let i = 0; i < 6; i++) dropper(170 + 100 * i, 90, i * 17, 6);
+            coin(300, 380); coin(560, 380);
+        } else {
+            exit(765);
+            for (let i = 0; i < 9; i++) dropper(130 + 70 * i, 70, i * 11, 7.5);
+            hs(700); coin(300, 380); coin(580, 380);
+        }
+    }
+
+    function lvl33() {
+        tag = "Orbit Saws";
+        ground(0, 800);
+        if (easy()) {
+            exit(745);
+            orbitSaw(300, 382, 55, 0.03, 0); orbitSaw(560, 382, 55, -0.03, 2);
+            coin(300, 300);
+        } else if (diff === 1) {
+            exit(745);
+            orbitSaw(280, 382, 60, 0.04, 0); orbitSaw(460, 330, 62, -0.045, 2); orbitSaw(640, 382, 60, 0.04, 4);
+            coin(280, 300); coin(560, 340);
+        } else {
+            exit(765);
+            orbitSaw(180, 380, 62, 0.05, 0); orbitSaw(320, 380, 62, -0.055, 1); orbitSaw(460, 380, 62, 0.05, 2);
+            orbitSaw(600, 380, 62, -0.055, 3); orbitSaw(715, 330, 50, 0.06, 4);
+            coin(250, 300); coin(530, 300);
+        }
+    }
+
+    function lvl34() {
+        tag = "Rising Lava";
+        if (easy()) {
+            ground(0, 130);
+            pl(160, 380, 110); pl(310, 320, 110); pl(190, 255, 110); pl(350, 190, 110); pl(520, 140, 110); pl(670, 110, 130);
+            door(730, 60, false);
+            lava = new Lava(500, 0.4, 90);
+            coin(340, 280); coin(550, 100);
+        } else if (diff === 1) {
+            ground(0, 120);
+            pl(160, 380, 80); pl(300, 330, 80); pl(150, 270, 80); pl(310, 210, 80); pl(470, 160, 80); pl(640, 130, 110);
+            door(700, 80, false);
+            lava = new Lava(500, 0.63, 60);
+            coin(330, 290); coin(500, 120);
+        } else {                                                         // a different route: right first, then back LEFT
+            ground(0, 100);
+            pl(140, 380, 70); pl(270, 330, 65); pl(400, 280, 65); pl(530, 235, 65); pl(660, 190, 65);
+            pl(500, 145, 65); pl(370, 100, 90);
+            door(410, 50, false);
+            saw(560, 300, 700, 300, 2.5);
+            lava = new Lava(500, 0.8, 50);
+            coin(300, 300); coin(530, 105);
+        }
+    }
+
+    function lvl35() {
+        tag = "Chaser Wall";
+        if (easy()) {
+            chaser = new Chaser(-60, 1.8, 110);
+            ground(0, 440); let c = plat(440, 440, 90, 60); trap(415, remove(c)); ground(530, 800);
+            exit(745); spk(250); coin(350, 380); coin(485, 340);
+        } else if (diff === 1) {
+            chaser = new Chaser(-60, 2.4, 90);
+            ground(0, 420); plat(300, 360, 36, 80);
+            let c = plat(420, 440, 110, 60); trap(395, remove(c));
+            ground(530, 800); exit(745);
+            hs(190); hs(620); coin(350, 310); coin(470, 340);
+        } else {
+            chaser = new Chaser(-60, 2.9, 70);
+            ground(0, 330); plat(230, 370, 34, 70);
+            let c = plat(330, 440, 110, 60); trap(305, remove(c));
+            ground(440, 560); let c2 = plat(560, 440, 100, 60); trap(535, remove(c2));
+            ground(660, 800); plat(700, 370, 34, 70); exit(765);
+            hs(130); hs(470); coin(280, 320); coin(390, 340);
+        }
+    }
+
+    function lvl36() {
+        tag = "Switches";
+        ground(0, 800);
+        if (easy()) {
+            let gate = plat(600, 140, 36, 300);
+            pl(140, 370, 110); pl(290, 300, 110);
+            button(335, 300, remove(gate));
+            exit(745); coin(180, 330); coin(340, 260);
+        } else if (diff === 1) {
+            let gate = plat(600, 140, 36, 300);
+            pl(130, 370, 80); pl(260, 310, 80); pl(390, 250, 100);
+            button(425, 250, remove(gate));
+            exit(745); hs(520); saw(150, 420, 330, 420, 2.4); fs(690);
+            coin(170, 330); coin(440, 210);
+        } else {                                                         // two gates, two switches
+            let g1 = plat(330, 140, 36, 300); let g2 = plat(620, 140, 36, 300);
+            pl(120, 370, 70); pl(230, 310, 70); button(255, 310, remove(g1));
+            pl(400, 370, 70); pl(510, 300, 70); button(535, 300, remove(g2));
+            exit(755); hs(180); saw(430, 420, 580, 420, 2.8); fs(690);
+            coin(150, 330); coin(430, 330);
+        }
+    }
+
+    function lvl37() {
+        tag = "Portal Maze";
+        ground(0, 800);
+        if (easy()) {
+            exit(745);
+            wall(400); portal(250, 400, 480, 410, false); hs(600);
+            coin(320, 340);
+        } else if (diff === 1) {
+            exit(745);
+            wall(360); wall(600);
+            portal(120, 400, 40, 410, true); portal(215, 400, 440, 410, false);
+            hs(480); portal(545, 400, 660, 410, false); hs(700);
+            coin(280, 340); coin(500, 340);
+        } else {
+            exit(770);
+            wall(230); wall(430); wall(630);
+            portal(80, 400, 40, 410, true); portal(150, 400, 300, 410, false);
+            portal(250, 400, 40, 410, true);
+            portal(350, 400, 500, 410, false); hs(520);
+            portal(560, 400, 700, 410, false); hs(735);
+            saw(300, 90, 300, 400, 2.4);
+            coin(260, 340); coin(470, 340);
+        }
+    }
+
+    function lvl38() {
+        tag = "Crushers + Lifts";
+        ground(0, 200);
+        if (easy()) {
+            pl(240, 430, 90).slideY(230, 430, 1.1);
+            plat(380, 230, 420, 40);
+            crusher(540, 230, upT(), 0);
+            exit(750).y = 180; coin(300, 300); coin(480, 180);
+        } else if (diff === 1) {
+            pl(240, 430, 80).slideY(220, 430, 1.3);
+            plat(380, 220, 420, 40);
+            crusher(500, 220, upT(), 0); crusher(640, 220, upT(), 45);
+            exit(750).y = 170;
+            let h = hid(450); trapRect(420, 150, 10, 70, show(h)); h.y = 190;
+            coin(300, 300); coin(580, 170);
+        } else {
+            pl(230, 430, 75).slideY(240, 430, 1.5);
+            pl(380, 340, 75).slideY(170, 340, 1.4);
+            plat(520, 180, 280, 40);
+            crusher(580, 180, upT(), 0); crusher(680, 180, upT(), 35);
+            exit(765).y = 130;
+            let h = hid(560); trapRect(530, 110, 10, 70, show(h)); h.y = 150;
+            coin(280, 330); coin(420, 200);
+        }
+    }
+
+    function lvl39() {
+        tag = "Rain + Crushers";
+        ground(0, 800);
+        if (easy()) {
+            exit(745);
+            crusher(400, 440, upT(), 0);
+            dropper(200, 130, 0, 4.5); dropper(600, 130, 60, 4.5);
+            coin(300, 380);
+        } else if (diff === 1) {
+            exit(745);
+            crusher(260, 440, upT(), 0); crusher(520, 440, upT(), 50);
+            dropper(150, 100, 0, 6); dropper(400, 100, 33, 6); dropper(650, 100, 66, 6);
+            coin(330, 380); coin(590, 380);
+        } else {
+            exit(765);
+            crusher(190, 440, upT(), 0); crusher(340, 440, upT(), 40); crusher(490, 440, upT(), 20); crusher(640, 440, upT(), 60);
+            for (let i = 0; i < 5; i++) dropper(140 + 130 * i, 80, i * 16, 7);
+            hs(280); coin(265, 380); coin(565, 380);
+        }
+    }
+
+    function lvl40() {
+        tag = "Crumbling Climb";
+        if (easy()) {
+            ground(0, 130);
+            pl(160, 380, 110).asCrumble(); pl(310, 320, 110).asCrumble(); pl(190, 255, 110);
+            pl(350, 190, 110).asCrumble(); pl(520, 140, 110); pl(670, 110, 130);
+            door(730, 60, false);
+            lava = new Lava(500, 0.35, 100);
+            coin(340, 280); coin(550, 100);
+        } else if (diff === 1) {
+            ground(0, 120);
+            pl(160, 380, 80).asCrumble(); pl(300, 330, 80).asCrumble(); pl(150, 270, 80).asCrumble();
+            pl(310, 210, 80).asCrumble(); pl(470, 160, 80).asCrumble(); pl(640, 130, 110);
+            door(700, 80, false);
+            orbitSaw(560, 190, 45, 0.045, 0);
+            lava = new Lava(500, 0.52, 90);
+            coin(330, 290); coin(500, 120);
+        } else {
+            ground(0, 110);
+            pl(150, 385, 60).asCrumble(); pl(280, 335, 55); pl(410, 285, 55).asCrumble();
+            pl(540, 235, 55); pl(640, 185, 60).asCrumble(); pl(480, 135, 55);
+            pl(350, 95, 55).asCrumble(); pl(220, 95, 90);
+            door(270, 45, false);
+            orbitSaw(610, 330, 50, 0.05, 0);
+            lava = new Lava(500, 0.45, 90);
+            coin(305, 295); coin(505, 95);
+        }
+    }
+
+    // =================== WORLD 5: INFERNO THRONE (pure chaos) ===================
+    function lvl41() {
+        tag = "Key + Lasers";
+        ground(0, 800);
+        if (easy()) {
+            let d = exit(100); d.locked = true;
+            pl(660, 350, 110); key(710, 318);
+            vLasers([300, 480], [0, 50], 130, lon(50));
+            hs(400); coin(390, 380);
+        } else if (diff === 1) {
+            let d = exit(100); d.locked = true;
+            pl(660, 350, 110); key(710, 318);
+            vLasers([230, 360, 490], [0, 40, 80], 120, lon(50));
+            hs(300); fs(580); coin(430, 380);
+        } else {
+            let d = exit(80); d.locked = true;
+            pl(560, 380, 70); pl(690, 310, 80); key(715, 278);
+            vLasers([180, 280, 380, 480], [0, 30, 60, 90], 110, lon(48));
+            hs(230); fs(430); saw(590, 250, 590, 415, 3);
+            coin(330, 380); coin(470, 340);
+        }
+    }
+
+    function lvl42() {
+        tag = "Run Over The Bridge";
+        if (easy()) {
+            chaser = new Chaser(-60, 1.9, 110);
+            ground(0, 160); ground(250, 360);
+            pl(380, 425, 80).asCrumble(); pl(480, 425, 80).asCrumble();
+            ground(590, 800); exit(745);
+            coin(300, 380); coin(520, 340);
+        } else if (diff === 1) {
+            chaser = new Chaser(-60, 2.5, 80);
+            ground(0, 150); ground(250, 360);
+            pl(380, 425, 70).asCrumble(); pl(470, 425, 70).asCrumble();
+            ground(560, 800); plat(620, 360, 36, 80); exit(745); hs(700);
+            coin(300, 380); coin(500, 340);
+        } else {
+            chaser = new Chaser(-60, 3.0, 60);
+            ground(0, 130); ground(230, 320);
+            pl(345, 425, 60).asCrumble(); pl(430, 425, 60).asCrumble(); pl(515, 425, 60).asCrumble();
+            ground(600, 800); plat(650, 360, 34, 80); exit(765); hs(710);
+            hs(170);
+            coin(275, 380); coin(470, 340);
+        }
+    }
+
+    function lvl43() {
+        tag = "Cannons + Crushers";
+        ground(0, 800);
+        if (easy()) {
+            exit(745);
+            crusher(300, 440, upT(), 0);
+            cannon(790, 420, -1, 110, 0, 3.8);
+            coin(380, 380);
+        } else if (diff === 1) {
+            exit(745);
+            crusher(240, 440, upT(), 0); crusher(430, 440, upT(), 50);
+            cannon(790, 420, -1, 80, 0, 5); cannon(790, 378, -1, 80, 40, 5);
+            coin(340, 380); coin(540, 380);
+        } else {
+            exit(765);
+            crusher(170, 440, upT(), 0); crusher(320, 440, upT(), 40); crusher(470, 440, upT(), 20);
+            cannon(790, 420, -1, 66, 0, 5.6); cannon(790, 378, -1, 66, 33, 5.6); cannon(790, 336, -1, 88, 20, 5.6);
+            hs(600); coin(250, 380); coin(400, 380);
+        }
+    }
+
+    function lvl44() {
+        tag = "Lava + Orbs";
+        ground(0, 120);
+        if (easy()) {
+            pl(190, 360, 80); pl(370, 310, 80); pl(540, 250, 80); pl(670, 190, 130);
+            orb(285, 330); orb(465, 270);
+            door(730, 140, false);
+            lava = new Lava(500, 0.35, 100); coin(420, 270);
+        } else if (diff === 1) {
+            pl(190, 360, 70); pl(400, 290, 70); pl(600, 210, 70); pl(720, 140, 80);
+            orb(330, 322); orb(530, 250);
+            door(755, 90, false);
+            lava = new Lava(500, 0.5, 80); coin(430, 240);
+        } else {
+            pl(180, 370, 60); pl(420, 300, 60); pl(260, 220, 60); pl(520, 170, 60); pl(720, 120, 80);
+            orb(320, 335); orb(340, 255); orb(470, 215); orb(640, 150);
+            door(755, 70, false);
+            lava = new Lava(500, 0.46, 90); coin(430, 260);
+        }
+    }
+
+    function lvl45() {
+        tag = "Shy Door + Mirror";
+        ground(0, 800); pl(450, 340, 120);
+        if (easy()) {
+            let d = exit(720);
+            hs(300); trap(620, moveDoor(d, 490, 290));
+            coin(500, 300); coin(200, 380);
+        } else if (diff === 1) {
+            let d = exit(720);
+            zone(440, 44, 360, 396, 3);
+            hs(300); hs(520); trap(620, moveDoor(d, 490, 290));
+            coin(500, 300); coin(200, 380);
+        } else {
+            pl(640, 250, 110);
+            let d = exit(730);
+            zone(380, 44, 420, 396, 3);
+            hs(250); hs(480); fs(560);
+            trap(600, moveDoor(d, 490, 290));
+            trapRect(450, 290, 120, 50, moveDoor(d, 690, 200));
+            coin(500, 300); coin(690, 220);
+        }
+    }
+
+    function lvl46() {
+        tag = "Dark Stepping Stones";
+        dark = true;
+        if (easy()) {
+            lightR = 160; ground(0, 150); ground(640, 800);
+            pl(185, 410, 90); pl(300, 410, 90).asFake(); pl(415, 410, 90); pl(530, 410, 80);
+            exit(745); coin(430, 340);
+        } else if (diff === 1) {
+            lightR = 120; ground(0, 150); ground(660, 800);
+            pl(190, 410, 60); pl(290, 410, 60).asFake(); pl(380, 410, 60); pl(480, 410, 60).asFake(); pl(570, 410, 60);
+            orbitSaw(410, 330, 70, 0.03, 0); orbitSaw(600, 340, 55, -0.035, 3);
+            exit(745); coin(430, 340);
+        } else {
+            lightR = 95; ground(0, 120); ground(730, 800);
+            pl(155, 410, 50); pl(235, 410, 50).asFake(); pl(315, 410, 50); pl(395, 410, 50).asFake();
+            pl(475, 410, 50); pl(555, 410, 50).asFake(); pl(635, 410, 50);
+            orbitSaw(340, 340, 60, 0.04, 0); orbitSaw(520, 340, 60, -0.045, 2);
+            exit(755); coin(430, 330);
+        }
+    }
+
+    function lvl47() {
+        tag = "Run + Lasers";
+        ground(0, 800);
+        if (easy()) {
+            chaser = new Chaser(-60, 1.7, 170);
+            exit(745);
+            vLasers([320, 520], [0, 40], 120, 40);
+            hs(220); coin(420, 380);
+        } else if (diff === 1) {
+            chaser = new Chaser(-60, 2.2, 150);
+            exit(745);
+            vLasers([300, 450, 600], [0, 40, 10], 100, 40);
+            hs(220); coin(375, 380);
+        } else {
+            chaser = new Chaser(-60, 2.6, 130);
+            exit(765);
+            vLasers([250, 360, 470, 580, 690], [0, 30, 60, 90, 20], 100, 42);
+            hs(180); hs(520); coin(305, 380); coin(635, 380);
+        }
+    }
+
+    function lvl48() {
+        tag = "Portals + Bullets";
+        ground(0, 800);
+        if (easy()) {
+            exit(745);
+            wall(330); portal(190, 400, 420, 410, false);
+            cannon(790, 420, -1, 120, 0, 3.8);
+            coin(250, 340);
+        } else if (diff === 1) {
+            exit(745);
+            wall(280); wall(520);
+            portal(110, 400, 40, 410, true); portal(190, 400, 330, 410, false);
+            hs(370); portal(430, 400, 570, 410, false);
+            crusher(640, 440, upT(), 0);
+            cannon(790, 420, -1, 80, 0, 5); cannon(790, 378, -1, 80, 40, 5);
+            coin(240, 330); coin(470, 330);
+        } else {
+            exit(770);
+            wall(220); wall(400); wall(580);
+            portal(70, 400, 40, 410, true); portal(140, 400, 270, 410, false);
+            portal(300, 400, 40, 410, true); portal(330, 400, 450, 410, false);
+            portal(480, 400, 620, 410, false);
+            crusher(680, 440, upT(), 0);
+            cannon(790, 420, -1, 70, 0, 5.4); cannon(790, 378, -1, 70, 35, 5.4);
+            hs(500); coin(250, 330); coin(520, 330);
+        }
+    }
+
+    function lvl49() {
+        tag = "Five Rooms";
+        ground(0, 800);
+        if (easy()) {
+            exit(750);
+            hs(130); saw(250, 420, 330, 420, 2.4);
+            vLasers([430], [0], 120, 40);
+            crusher(540, 440, upT(), 20);
+            coin(215, 360); coin(480, 380);
+        } else if (diff === 1) {
+            exit(750);
+            hs(130); hs(200);
+            saw(250, 420, 330, 420, 3);
+            vLasers([390, 440], [0, 45], 110, 50);
+            crusher(520, 440, upT(), 20);
+            dropper(640, 90, 0, 6); dropper(690, 90, 45, 6);
+            coin(215, 360); coin(415, 380); coin(665, 380);
+        } else {
+            exit(765);
+            hs(120); hs(200);
+            saw(260, 420, 340, 420, 3.5); saw(410, 250, 410, 415, 3.4);
+            vLasers([470, 520], [0, 45], 100, 50);
+            crusher(560, 440, upT(), 20); crusher(660, 440, upT(), 50);
+            dropper(720, 80, 0, 7); dropper(750, 80, 40, 7);
+            coin(190, 360); coin(495, 380); coin(615, 380);
+        }
+    }
+
+    function lvl50() {
+        tag = "The Devil Himself";
+        if (easy()) {
+            ground(0, 120);
+            pl(150, 425, 80).asCrumble(); pl(260, 425, 80).asCrumble();
+            ground(380, 800); hs(430);
+            saw(490, 420, 570, 420, 2.6); pl(450, 340, 120);
+            let d = exit(745);
+            trap(700, all(moveDoor(d, 490, 290), addFake(745, 390)));
+            coin(300, 330); coin(520, 300);
+        } else if (diff === 1) {
+            ground(0, 120);
+            pl(150, 425, 70).asCrumble(); pl(250, 425, 70).asCrumble();
+            ground(360, 800); hs(420);
+            saw(480, 420, 580, 420, 3.5);
+            laser(630, 44, 10, 396, 100, lon(40), 20);
+            pl(450, 340, 120);
+            let d = exit(745);
+            trap(700, all(moveDoor(d, 490, 290), addFake(745, 390)));
+            coin(300, 330); coin(520, 300);
+        } else {
+            ground(0, 110);
+            pl(140, 425, 60).asCrumble(); pl(225, 425, 60).asCrumble(); pl(310, 425, 60).asCrumble();
+            ground(400, 800); hs(450);
+            saw(500, 420, 590, 420, 4);
+            vLasers([640, 700], [20, 70], 100, 42);
+            pl(440, 330, 110); pl(620, 240, 110);
+            let d = exit(760);
+            trap(715, all(moveDoor(d, 490, 280), addFake(760, 390)));
+            trapRect(440, 280, 110, 50, moveDoor(d, 670, 190));
+            fs(580);
+            coin(260, 330); coin(500, 300);
+        }
+    }
+
+const LEVELS = [null];
+LEVELS.push(lvl1, lvl2, lvl3, lvl4, lvl5, lvl6, lvl7, lvl8, lvl9, lvl10,
+  lvl11, lvl12, lvl13, lvl14, lvl15, lvl16, lvl17, lvl18, lvl19, lvl20,
+  lvl21, lvl22, lvl23, lvl24, lvl25, lvl26, lvl27, lvl28, lvl29, lvl30,
+  lvl31, lvl32, lvl33, lvl34, lvl35, lvl36, lvl37, lvl38, lvl39, lvl40,
+  lvl41, lvl42, lvl43, lvl44, lvl45, lvl46, lvl47, lvl48, lvl49, lvl50);
+
+// =====================================================================
+//  GAME LOOP / PHYSICS  (fixed 60 steps per second, so it feels the same on every device)
+// =====================================================================
+function step() {
+  ticks++;
+  if (shake > 0) shake--;
+  if (fade > 0) fade = Math.max(0, fade - 0.07);
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx; p.y += p.vy; p.vy += 0.4;
+    if (--p.life <= 0) particles.splice(i, 1);
+  }
+  if (state === 'PLAYING') update();
+}
+
+function playerRect() { return R(trunc(px), trunc(py), PW, PH); }
+function inZone(p, type) { for (const z of zones) if (z.type === type && hit(p, z.r)) return true; return false; }
+function keysLeft() { let c = 0; for (const k of keys) if (!k.taken) c++; return c; }
+
+function lethal(p) {
+  for (const s of spikes) if (s.visible && hit(p, spikeRect(s))) return true;
+  for (const s of saws) if (sawHits(s, p)) return true;
+  for (const l of lasers) if (laserActive(l, clock) && hit(p, l.r)) return true;
+  for (const c of crushers) if (hit(p, crusherRect(c))) return true;
+  for (const b of bullets) if (hit(p, bulletRect(b))) return true;
+  if (lava !== null && py + PH > lava.y + 6) return true;
+  if (chaser !== null && px < chaser.x - 6) return true;
+  return false;
+}
+
+function update() {
+  if (deadTimer > 0) {                                 // while "dead" we only wait, then respawn
+    deadTimer--;
+    if (deadTimer === 0) respawn();
+    return;
+  }
+  clock++; levelFrames++;
+  if (landTimer > 0) landTimer--;
+  if (msgTimer > 0) msgTimer--;
+  if (portalCd > 0) portalCd--;
+
+  // ---- things that move on their own ----
+  for (const pl of platforms) {
+    platStep(pl);
+    if (pl.crumbleTimer > 0 && --pl.crumbleTimer === 0) { pl.gone = true; dust(pl.x + pl.w / 2, pl.y, 8); }
+  }
+  for (const c of crushers) crusherUpdate(c, clock);
+  for (const o of orbs) if (o.cd > 0) o.cd--;
+  for (const s of saws) sawUpdate(s);
+  for (const s of spikes) {
+    if (s.falling) {
+      s.y += s.speed;
+      if (s.y + s.h >= 440) { s.y = 440 - s.h; s.falling = false; s.pointDown = false; if (!sim) shake = 6; }
+    }
+  }
+  for (const c of cannons) {
+    if ((clock + c.phase) % c.period === 0) {
+      const b = new Bullet();
+      b.w = 18; b.h = 10; b.x = c.dir < 0 ? c.x - 18 : c.x; b.y = c.y; b.vx = c.dir * c.speed;
+      bullets.push(b);
+    }
+  }
+  for (const d of droppers) {
+    if ((clock + d.phase) % d.period === 0) {
+      const b = new Bullet();
+      b.w = 14; b.h = 22; b.x = d.x; b.y = 50; b.vy = d.speed; b.spike = true;
+      bullets.push(b);
+    }
+  }
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    const b = bullets[i];
+    b.x += b.vx; b.y += b.vy;
+    if (b.x < -40 || b.x > W + 40 || b.y > H + 40 || (b.spike && b.y + b.h >= 440)) bullets.splice(i, 1);
+  }
+  if (lava !== null) { if (lava.delay > 0) lava.delay--; else lava.y -= lava.speed; }
+  if (chaser !== null) { if (chaser.delay > 0) chaser.delay--; else chaser.x += chaser.speed; }
+
+  // ---- input ----
+  let pr = playerRect();
+  let dir = (right ? 1 : 0) - (left ? 1 : 0);
+  // mirrored controls: switch on when the devil's middle enters the zone, off only when fully outside
+  let midIn = false, anyIn = false;
+  for (const z of zones) if (z.type === 3) {
+    const mx = px + PW / 2, my = py + PH / 2;
+    if (mx >= z.r.x && mx < z.r.x + z.r.w && my >= z.r.y && my < z.r.y + z.r.h) midIn = true;
+    if (hit(pr, z.r)) anyIn = true;
+  }
+  if (midIn) mirrorOn = true; else if (!anyIn) mirrorOn = false;
+  if (invert !== mirrorOn) dir = -dir;
+  const press = jump && !jumpPrev;
+  jumpPrev = jump;
+  if (press) jumpBuf = 6; else if (jumpBuf > 0) jumpBuf--;
+
+  // ---- horizontal movement ----
+  const onIce = onGround && standingOn !== null && standingOn.ice;
+  const target = dir * 4;
+  if (onIce) vx += (target - vx) * (dir !== 0 ? 0.07 : 0.02);
+  else vx = target;
+  if (dir > 0) facing = 1; else if (dir < 0) facing = -1;
+
+  let extra = 0, carryX = 0, carryY = 0;
+  if (standingOn !== null && !standingOn.gone) { carryX = standingOn.dx; carryY = standingOn.dy; extra += standingOn.conv; }
+  if (inZone(pr, 1)) extra += windPowSet;
+  if (inZone(pr, 2)) extra -= windPowSet;
+  const mv = vx + extra + carryX;
+  px += mv;
+  px = Math.max(0, Math.min(W - PW, px));
+  py += carryY;
+
+  pr = playerRect();
+  for (const pl of platforms) {
+    if (!platSolid(pl, clock) || pl.oneWay) continue;
+    if (hit(pr, platRect(pl))) {
+      if (mv > 0) px = pl.x - PW;
+      else if (mv < 0) px = pl.x + pl.w;
+      pr = playerRect();
+    }
+  }
+
+  // ---- jumping (jump buffer, coyote time, double jump, variable height) ----
+  if (onGround) coyote = COYOTE[diff]; else if (coyote > 0) coyote--;
+  const canGround = onGround || coyote > 0;
+  if (jumpBuf > 0 && canGround) {
+    vy = -12; onGround = false; coyote = 0; jumpBuf = 0; canCut = true;
+    beep(520, 60); dust(px + PW / 2, py + PH, 4);
+  } else if (press && !canGround && airJumps > 0) {
+    vy = -11; airJumps--; canCut = true;
+    beep(880, 70); dust(px + PW / 2, py + PH, 6);
+  }
+  if (canCut && !jump && vy < -4) vy = -4;             // let go of jump = shorter hop
+  if (vy >= 0) canCut = false;
+
+  let grav = 0.6, maxFall = 15;
+  if (inZone(pr, 0)) { grav = 0.18; maxFall = 7; }     // low gravity
+  vy += grav;
+  if (vy > maxFall) vy = maxFall;
+  py += vy;
+
+  pr = playerRect();
+  for (const pl of platforms) {
+    if (!platSolid(pl, clock)) continue;
+    if (!hit(pr, platRect(pl))) continue;
+    if (pl.oneWay) {                                   // only land on top, pass through from the sides/below
+      if (vy > 0 && (py - vy + PH) <= pl.y + 2) { py = pl.y - PH; vy = 0; pr = playerRect(); }
+      continue;
+    }
+    if (vy > 0) py = pl.y - PH;                        // landed on top
+    else if (vy < 0) py = pl.y + pl.h;                 // bumped head
+    vy = 0;
+    pr = playerRect();
+  }
+
+  // ---- am I standing on something? (check 1 pixel below my feet) ----
+  const wasOnGround = onGround;
+  onGround = false;
+  standingOn = null;
+  const probe = R(trunc(px), trunc(py) + 1, PW, PH);
+  for (const pl of platforms) {
+    if (!platSolid(pl, clock) || vy < 0) continue;
+    if (!hit(probe, platRect(pl))) continue;
+    if (pl.oneWay && py + PH > pl.y + 3) continue;
+    onGround = true;
+    standingOn = pl;
+    if (pl.crumble && pl.crumbleTimer < 0) pl.crumbleTimer = pl.crumbleTime;
+  }
+  if (onGround && standingOn !== null) { const pi = platforms.indexOf(standingOn); if (pi >= 0 && pi < 52) visited += (Math.floor(visited / Math.pow(2, pi)) % 2 === 0) ? Math.pow(2, pi) : 0; }
+  if (onGround) {
+    airJumps = 0;
+    if (!wasOnGround) { landTimer = 6; dust(px + PW / 2, py + PH, 5); }
+  }
+
+  if (py > H + 20) { die(); return; }                  // fell into a pit
+  if (py < 0) { py = 0; if (vy < 0) vy = 0; }
+
+  const p = playerRect();
+
+  // ---- traps (invisible zones + floor switches) ----
+  for (const t of traps) {
+    if (!t.done && hit(p, t.zone)) {
+      t.done = true;
+      t.action();
+      if (t.button) beep(300, 120);
+    }
+  }
+
+  // ---- portals ----
+  let pp = p;
+  if (portalCd === 0) {
+    for (const po of portals) {
+      if (hit(pp, po.from)) {
+        px = po.tx; py = po.ty; vx = 0; vy = 0; portalCd = 45;
+        beep(po.bad ? 200 : 660, 120);
+        pp = playerRect();
+        break;
+      }
+    }
+  }
+
+  // ---- deadly stuff ----
+  if (lethal(pp)) { die(); return; }
+
+  // ---- springs, orbs, keys, coins ----
+  for (const sp of springs) {
+    if (vy >= 0 && hit(pp, sp)) { vy = -17; onGround = false; canCut = false; beep(760, 90); }
+  }
+  for (const o of orbs) {
+    if (o.cd === 0 && !onGround && hit(pp, orbRect(o))) { airJumps = 1; o.cd = 150; beep(990, 60); }
+  }
+  for (const k of keys) {
+    if (!k.taken && hit(pp, keyRect(k))) {
+      k.taken = true;
+      melody(784, 988, 1175);
+      if (keysLeft() === 0 && !sim) { msg = 'Door unlocked!'; msgTimer = 80; }
+    }
+  }
+  for (const c of coins) {
+    if (!c.taken && hit(pp, coinRect(c))) { c.taken = true; coinsGot++; melody(880, 1175); }
+  }
+
+  // ---- doors ----
+  for (const d of doors) {
+    if (hit(pp, doorRect(d))) {
+      if (d.fake) { die(); return; }
+      if (d.locked && keysLeft() > 0) { if (!sim) { msg = 'The door is locked - find the key!'; msgTimer = 60; } continue; }
+      completeLevel();
+      return;
+    }
+  }
+}
+
+// =====================================================================
+//  DRAWING HELPERS  (canvas 2D)
+// =====================================================================
+function makeCanvas(w, h) {
+  if (hooks.makeCanvas) return hooks.makeCanvas(w, h);
+  const c = document.createElement('canvas'); c.width = w; c.height = h; return c;
+}
+function rad(d) { return d * Math.PI / 180; }
+function lg(g, x1, y1, c1, x2, y2, c2) { const gr = g.createLinearGradient(x1, y1, x2, y2); gr.addColorStop(0, c1); gr.addColorStop(1, c2); return gr; }
+function polyPath(g, xs, ys) { g.beginPath(); g.moveTo(xs[0], ys[0]); for (let i = 1; i < xs.length; i++) g.lineTo(xs[i], ys[i]); g.closePath(); }
+function fillPoly(g, xs, ys, style) { polyPath(g, xs, ys); g.fillStyle = style; g.fill(); }
+function strokePoly(g, xs, ys, style, lw) { polyPath(g, xs, ys); g.strokeStyle = style; g.lineWidth = lw || 1; g.stroke(); }
+function rrPath(g, x, y, w, h, r) {
+  const q = Math.max(0, Math.min(r, w / 2, h / 2));
+  g.beginPath(); g.moveTo(x + q, y);
+  g.arcTo(x + w, y, x + w, y + h, q); g.arcTo(x + w, y + h, x, y + h, q);
+  g.arcTo(x, y + h, x, y, q); g.arcTo(x, y, x + w, y, q); g.closePath();
+}
+function fillRR(g, x, y, w, h, r, style) { rrPath(g, x, y, w, h, r); g.fillStyle = style; g.fill(); }
+function strokeRR(g, x, y, w, h, r, style, lw) { rrPath(g, x, y, w, h, r); g.strokeStyle = style; g.lineWidth = lw || 1; g.stroke(); }
+function fillRect(g, x, y, w, h, style) { g.fillStyle = style; g.fillRect(x, y, w, h); }
+function fillOval(g, x, y, w, h, style) { g.beginPath(); g.ellipse(x + w / 2, y + h / 2, Math.max(0.1, w / 2), Math.max(0.1, h / 2), 0, 0, Math.PI * 2); g.fillStyle = style; g.fill(); }
+function strokeOval(g, x, y, w, h, style, lw) { g.beginPath(); g.ellipse(x + w / 2, y + h / 2, Math.max(0.1, w / 2), Math.max(0.1, h / 2), 0, 0, Math.PI * 2); g.strokeStyle = style; g.lineWidth = lw || 1; g.stroke(); }
+function line(g, x1, y1, x2, y2, style, lw) { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.strokeStyle = style; g.lineWidth = lw || 1; g.stroke(); }
+// Java-style arc (angles in degrees, counter-clockwise)
+function strokeArc(g, x, y, w, h, start, extent, style, lw) {
+  g.beginPath(); g.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, -rad(start), -rad(start + extent), true);
+  g.strokeStyle = style; g.lineWidth = lw || 1; g.stroke();
+}
+function setFont(g, style, size, family) { g.font = (style ? style + ' ' : '') + size + 'px ' + (family || 'sans-serif'); }
+function textW(g, s) { return g.measureText(s).width; }
+function drawText(g, s, x, y, style, align) { g.textAlign = align || 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = style; g.fillText(s, x, y); g.textAlign = 'left'; }
+function center(g, s, cx, y, style) { drawText(g, s, cx, y, style, 'center'); }
+function shadowText(g, s, cx, y, style) { center(g, s, cx + 2, y + 2, 'rgba(0,0,0,0.67)'); center(g, s, cx, y, style); }
+function fitFont(g, s, style, size, maxW, family) {
+  for (let sz = size; sz >= 8; sz--) { setFont(g, style, sz, family); if (textW(g, s) <= maxW) return; }
+}
+function hover(b) { return mouseX >= b.x && mouseX < b.x + b.w && mouseY >= b.y && mouseY < b.y + b.h; }
+
+function fancyTitle(g, s, cx, baseline, size) {
+  setFont(g, 'bold', size, 'serif');
+  g.textAlign = 'center'; g.lineJoin = 'round'; g.lineCap = 'round';
+  for (let i = 7; i >= 1; i--) { g.lineWidth = i * 2.4; g.strokeStyle = C(255, 110, 20, 16); g.strokeText(s, cx, baseline); }
+  g.lineWidth = 5; g.strokeStyle = C(45, 4, 6); g.strokeText(s, cx, baseline);
+  g.fillStyle = lg(g, 0, baseline - size * 0.75, C(255, 245, 170), 0, baseline, C(235, 55, 20));
+  g.fillText(s, cx, baseline);
+  g.textAlign = 'left'; g.lineWidth = 1;
+}
+
+function panel(g, x, y, w, h) {
+  fillRR(g, x + 5, y + 8, w, h, 30, C(0, 0, 0, 140));
+  fillRR(g, x, y, w, h, 30, lg(g, x, y, C(66, 28, 36), x, y + h, C(24, 10, 16)));
+  strokeRR(g, x, y, w, h, 30, C(226, 168, 64), 3);
+  strokeRR(g, x + 6, y + 6, w - 12, h - 12, 24, C(255, 255, 255, 30), 1);
+  for (let i = 0; i < 4; i++) {
+    const rx = x + ((i % 2 === 0) ? 16 : w - 16), ry = y + ((i < 2) ? 16 : h - 16);
+    fillOval(g, rx - 3, ry - 3, 6, 6, C(226, 168, 64));
+  }
+}
+
+function starShape(g, cx, cy, r, style) {
+  const xs = [], ys = [];
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / 5, rr = (i % 2 === 0) ? r : r * 0.45;
+    xs.push(cx + Math.cos(a) * rr); ys.push(cy + Math.sin(a) * rr);
+  }
+  fillPoly(g, xs, ys, style); strokePoly(g, xs, ys, C(120, 70, 0), 1);
+}
+
+// ---- the little devil (our hero) ----
+function drawDevil(g, cx, feetY, face, scale, sx, sy, walk, look) {
+  g.save();
+  g.translate(cx, feetY);
+  g.scale(face * scale * sx, scale * sy);
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  // tail
+  g.beginPath(); g.moveTo(-10, -9); g.quadraticCurveTo(-23, -7, -19, -21); g.strokeStyle = C(170, 20, 28); g.lineWidth = 3; g.stroke();
+  fillPoly(g, [-23, -15, -19], [-20, -20, -28], C(170, 20, 28));
+  // feet
+  const lo = Math.sin(walk) * 3;
+  fillRR(g, -9 + lo, -5, 8, 5, 3, C(60, 8, 14));
+  fillRR(g, 2 - lo, -5, 8, 5, 3, C(60, 8, 14));
+  // body
+  fillRR(g, -12, -28, 24, 24, 10, lg(g, 0, -28, C(250, 78, 62), 0, -4, C(160, 18, 30)));
+  strokeRR(g, -12, -28, 24, 24, 10, C(70, 6, 14), 1.6);
+  fillOval(g, -6, -14, 12, 9, C(255, 140, 120, 140));
+  // horns
+  const hy = [-26, -26, -37];
+  fillPoly(g, [-11, -5, -10], hy, C(246, 232, 200)); fillPoly(g, [5, 11, 10], hy, C(246, 232, 200));
+  strokePoly(g, [-11, -5, -10], hy, C(100, 66, 44), 1); strokePoly(g, [5, 11, 10], hy, C(100, 66, 44), 1);
+  // eyes + brows
+  fillOval(g, -8, -24, 8, 9, '#fff'); fillOval(g, 1, -24, 8, 9, '#fff');
+  fillOval(g, -4, -22 + look * 2, 4, 5, '#000'); fillOval(g, 5, -22 + look * 2, 4, 5, '#000');
+  line(g, -9, -27, -1, -24, C(60, 4, 10), 1.8); line(g, 9, -27, 1, -24, C(60, 4, 10), 1.8);
+  // grin with fangs
+  strokeArc(g, -5, -16, 10, 7, 180, 180, C(60, 4, 10), 1.5);
+  fillPoly(g, [-4, -1, -3], [-13, -13, -10], '#fff'); fillPoly(g, [1, 4, 2], [-13, -13, -10], '#fff');
+  g.restore();
+}
+
+// ---- stone brick platform (drawn once, then cached) ----
+const brickCache = {};
+function brickBody(g, w, h, wd, crumble, ice) {
+  const t = THEME[wd];
+  const top = crumble ? C(196, 140, 84) : ice ? C(150, 200, 235) : t[2];
+  const bot = crumble ? C(120, 80, 50) : ice ? C(70, 120, 170) : t[3];
+  fillRect(g, 0, 0, w, h, lg(g, 0, 0, top, 0, h, bot));
+  g.strokeStyle = C(0, 0, 0, 55); g.lineWidth = 1;
+  for (let yy = 18, row = 0; yy < h; yy += 18, row++) {
+    g.beginPath(); g.moveTo(0, yy + 0.5); g.lineTo(w, yy + 0.5);
+    const off = (row % 2 === 0) ? 0 : 20;
+    for (let xx = off + 20; xx < w; xx += 40) { g.moveTo(xx + 0.5, yy - 18); g.lineTo(xx + 0.5, yy); }
+    g.stroke();
+  }
+  if (crumble) {
+    g.strokeStyle = C(60, 30, 15, 180);
+    g.beginPath(); g.moveTo(w / 4, 0); g.lineTo(w / 4 + 5, h / 2); g.lineTo(w / 4, h); g.moveTo(3 * w / 4, 0); g.lineTo(3 * w / 4 - 6, h); g.stroke();
+  }
+  fillRect(g, 0, 0, w, Math.min(5, h), crumble ? C(236, 190, 120) : ice ? C(225, 245, 255) : t[4]);
+  fillRect(g, 0, 0, w, 1, C(255, 255, 255, 90));
+  g.strokeStyle = C(0, 0, 0, 90); g.strokeRect(0.5, 0.5, w - 1, h - 1);
+}
+function brick(g, x, y, w, h, wd, crumble, ice) {
+  if (w <= 0 || h <= 0) return;
+  const k = wd + '|' + w + '|' + h + '|' + crumble + '|' + ice;
+  let c = brickCache[k];
+  if (!c) { c = makeCanvas(w, h); brickBody(c.getContext('2d'), w, h, wd, crumble, ice); brickCache[k] = c; }
+  g.drawImage(c, x, y);
+}
+
+const bgCache = [];
+function drawBackground(g, wd) {
+  const t = THEME[wd];
+  if (!bgCache[wd]) {
+    const c = makeCanvas(W + 40, H + 40), ig = c.getContext('2d');
+    ig.translate(20, 20);
+    fillRect(ig, -20, -20, W + 40, H + 40, lg(ig, 0, 0, t[0], 0, H, t[1]));
+    const n = Math.floor(W / 20) + 4, xs = [], ys = [];
+    for (let i = 0; i < n; i++) { const x = i * 20 - 20; xs.push(x); ys.push(330 - trunc(Math.sin(x * 0.011 + wd * 2) * 45 + Math.sin(x * 0.027 + wd) * 22)); }
+    xs.push(W + 20); ys.push(H + 20); xs.push(-20); ys.push(H + 20);
+    fillPoly(ig, xs, ys, t[5]);
+    const col = THEME_RGB[wd];
+    for (let i = 0; i < n; i++) { const x = i * 20 - 20; ys[i] = 400 - trunc(Math.sin(x * 0.019 + wd * 3) * 32 + Math.sin(x * 0.043) * 14); }
+    fillPoly(ig, xs, ys, 'rgba(255,255,255,0.06)');
+    bgCache[wd] = c;
+  }
+  g.drawImage(bgCache[wd], -20, -20);
+  const e = THEME_RGB[wd];
+  for (let i = 0; i < 34; i++) {                       // floating embers (snow in the frozen world)
+    const sp = 0.5 + (i % 4) * 0.35;
+    const ex = (i * 137) % W + trunc(Math.sin(ticks * 0.03 + i) * 16);
+    let ey = trunc((ticks * sp + i * 61) % (H + 20));
+    if (wd !== 2) ey = H - ey;
+    const sz = 2 + (i % 3);
+    fillOval(g, ex, ey, sz, sz, C(e[0], e[1], e[2], 120 + (i % 3) * 40));
+  }
+}
+
+function skullIcon(g, x, y) {
+  fillOval(g, x, y, 16, 14, C(240, 230, 214)); fillRR(g, x + 4, y + 9, 8, 8, 3, C(240, 230, 214));
+  fillOval(g, x + 3, y + 5, 4, 5, C(40, 10, 12)); fillOval(g, x + 9, y + 5, 4, 5, C(40, 10, 12));
+  fillRect(g, x + 6, y + 13, 1, 4, C(40, 10, 12)); fillRect(g, x + 9, y + 13, 1, 4, C(40, 10, 12));
+}
+function coinIcon(g, x, y, d) {
+  fillOval(g, x, y, d, d, lg(g, x, y, C(255, 236, 110), x + d, y + d, C(222, 150, 20)));
+  strokeOval(g, x, y, d, d, C(150, 96, 0), 1);
+  fillOval(g, x + d / 4, y + d / 5, Math.max(2, d / 4), Math.max(2, d / 4), C(255, 255, 255, 170));
+}
+function clockIcon(g, x, y) {
+  strokeOval(g, x, y, 15, 15, C(240, 230, 214), 1.5);
+  line(g, x + 8, y + 8, x + 8, y + 3, C(240, 230, 214), 1.5); line(g, x + 8, y + 8, x + 12, y + 8, C(240, 230, 214), 1.5);
+}
+function lockIcon(g, x, y, style) {
+  strokeArc(g, x + 3, y, 8, 10, 0, 180, style, 2); fillRR(g, x, y + 6, 14, 10, 4, style);
+}
+function keyIcon(g, x, y) {
+  strokeOval(g, x, y, 10, 10, C(255, 214, 70), 3);
+  line(g, x + 10, y + 5, x + 22, y + 5, C(255, 214, 70), 3); line(g, x + 18, y + 5, x + 18, y + 10, C(255, 214, 70), 3); line(g, x + 22, y + 5, x + 22, y + 10, C(255, 214, 70), 3);
+}
+
+// =====================================================================
+//  DRAWING THE SCREENS
+// =====================================================================
+function renderGame(g) {                                // g is already scaled to the 800x500 game area
+  g.save();
+  g.beginPath(); g.rect(0, 0, W, H); g.clip();
+  if (state === 'DIALOG') {
+    drawScene(g, returnState);
+    fillRect(g, 0, 0, W, H, C(0, 0, 0, 170));
+    panel(g, 180, 105, 440, 290);
+    fancyTitle(g, dialogTitle, W / 2, 175, 34);
+    setFont(g, '', 17);
+    let y = 225;
+    for (const ln of dialogMsg.split('\n')) { shadowText(g, ln, W / 2, y, C(250, 232, 205)); y += 26; }
+  } else drawScene(g, state);
+  for (const b of buttons) drawBtn(g, b);
+  for (const b of buttons) {                            // tooltips for the in-game icon buttons
+    if (b.kind === 3 && hover(b)) {
+      setFont(g, 'bold', 12);
+      const tw = textW(g, b.label) + 14, tx = Math.min(W - tw - 6, b.x - 20), ty = b.y + b.h + 8;
+      fillRR(g, tx, ty, tw, 22, 8, C(10, 4, 6, 235)); strokeRR(g, tx, ty, tw, 22, 8, C(226, 168, 64), 1);
+      drawText(g, b.label, tx + 7, ty + 15, C(255, 238, 208));
+    }
+  }
+  if (fade > 0) fillRect(g, 0, 0, W, H, C(0, 0, 0, Math.min(255, Math.floor(fade * 255))));
+  g.restore();
+}
+
+function drawScene(g, s) {
+  if (s === 'MENU') drawMenu(g);
+  else if (s === 'MODE') drawModeScreen(g);
+  else if (s === 'HELP') drawHelp(g);
+  else if (s === 'SELECT') drawSelect(g);
+  else {
+    drawGame(g);
+    if (s === 'PAUSED') { fillRect(g, 0, 0, W, H, C(0, 0, 0, 175)); fancyTitle(g, 'PAUSED', W / 2, 135, 54); }
+    if (s === 'COMPLETE') drawComplete(g);
+    if (s === 'WIN') drawWin(g);
+  }
+}
+
+function vignetteOver(g) {
+  const gr = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, 540);
+  gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.55, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.63)');
+  fillRect(g, 0, 0, W, H, gr);
+}
+
+function drawMenu(g) {
+  drawBackground(g, 4);
+  fancyTitle(g, 'LEVEL DEVILISH', W / 2, 105, 68);
+  setFont(g, 'italic', 20, 'serif');
+  shadowText(g, '3 modes.  150 levels.  Zero trust.', W / 2, 142, C(255, 214, 150));
+  brick(g, 0, 450, W, 50, 4, false, false);
+  fillRect(g, 0, 420, W, 30, lg(g, 0, 420, C(255, 100, 20, 0), 0, 450, C(255, 100, 20, 110)));
+  for (let x = 0; x < W; x += 40) fillPoly(g, [x, x + 20, x + 40], [450, 424, 450], lg(g, x, 425, C(215, 220, 230), x, 450, C(90, 95, 110)));
+  const bob = Math.sin(ticks / 14) * 3;
+  drawDevil(g, 110, 440 + bob, 1, 3.2, 1, 1, 0, 0);
+  drawDevil(g, 690, 440 - bob, -1, 3.2, 1, 1, 0, 0);
+  setFont(g, '', 13);
+  shadowText(g, 'Move: arrows / A D / on-screen buttons     Jump: space / W / jump button     P: pause     R: restart', W / 2, 482, C(255, 235, 205));
+  vignetteOver(g);
+}
+
+function drawModeScreen(g) {
+  drawBackground(g, 4);
+  fancyTitle(g, 'CHOOSE YOUR FATE', W / 2, 75, 46);
+  setFont(g, 'italic', 18, 'serif');
+  shadowText(g, 'Every mode has its own 50 levels and its own saved progress.', W / 2, 100, C(255, 225, 190));
+  vignetteOver(g);
+}
+
+function drawSelect(g) {
+  drawBackground(g, selectPage);
+  fancyTitle(g, 'SELECT LEVEL', W / 2, 72, 44);
+  setFont(g, 'bold', 22, 'serif');
+  shadowText(g, 'WORLD ' + (selectPage + 1) + '  -  ' + WORLDS[selectPage].toUpperCase() + '   (' + WORLD_SUB[selectPage] + ')', W / 2, 108, THEME[selectPage][4]);
+  setFont(g, 'bold', 14);
+  fillRR(g, W - 168, 14, 154, 26, 12, C(0, 0, 0, 150)); strokeRR(g, W - 168, 14, 154, 26, 12, MODE_COL[diff], 1);
+  center(g, MODES[diff] + ' MODE', W - 91, 32, MODE_COL[diff]);
+  setFont(g, '', 13);
+  shadowText(g, 'Beat a level to unlock the next one.   Gold star = all coins collected.', W / 2, 485, C(255, 235, 205));
+  vignetteOver(g);
+}
+
+function drawHelp(g) {
+  drawBackground(g, 1);
+  fancyTitle(g, 'HOW TO PLAY', W / 2, 68, 44);
+  panel(g, 50, 90, 700, 335);
+  setFont(g, 'bold', 22, 'serif');
+  shadowText(g, 'CONTROLS', 215, 128, C(255, 205, 100));
+  setFont(g, '', 15);
+  const ctl = ['Left / Right  or  A / D  -  move', 'Space / Up / W  -  jump (hold = higher)', 'Phone: use the on-screen buttons',
+    'Jump again next to a glowing orb', 'R  -  restart level', 'P or ESC  -  pause',
+    'Reach the glowing door to win!', 'Collect every coin for a gold star.'];
+  for (let i = 0; i < ctl.length; i++) drawText(g, ctl[i], 80, 158 + i * 28, C(255, 238, 208));
+  setFont(g, 'bold', 22, 'serif');
+  shadowText(g, 'DANGERS & TOOLS', 580, 128, C(255, 205, 100));
+  setFont(g, '', 14);
+  const names = ['Spikes (some are hidden!)', 'Saws', 'Lasers', 'Cannons & spike rain', 'Crushers', 'Portals', 'Jump orbs', 'Keys & locked doors', 'Rising lava / chasing wall'];
+  for (let i = 0; i < names.length; i++) {
+    const y = 148 + i * 29;
+    drawLegend(g, i, 440, y);
+    drawText(g, names[i], 480, y + 16, C(255, 238, 208));
+  }
+  vignetteOver(g);
+}
+
+function drawLegend(g, i, x, y) {
+  switch (i) {
+    case 0: fillPoly(g, [x + 2, x + 14, x + 26], [y + 22, y, y + 22], lg(g, x, y, C(225, 230, 240), x + 24, y, C(95, 100, 118))); break;
+    case 1: drawSaw(g, new Saw(x + 14, y + 11, x + 14, y + 11, 0)); break;
+    case 2: fillRect(g, x + 8, y - 2, 14, 26, C(255, 60, 60, 90)); fillRect(g, x + 13, y - 2, 4, 26, C(255, 200, 200)); break;
+    case 3: fillRR(g, x, y + 4, 22, 14, 6, C(50, 50, 60)); fillOval(g, x + 24, y + 7, 12, 8, C(255, 150, 40)); break;
+    case 4:
+      fillRect(g, x + 2, y, 26, 18, lg(g, x, y, C(130, 130, 145), x, y + 22, C(60, 60, 72)));
+      for (let k = 0; k < 3; k++) fillPoly(g, [x + 2 + k * 9, x + 11 + k * 9, x + 6 + k * 9], [y + 18, y + 18, y + 25], C(220, 225, 235));
+      break;
+    case 5: fillOval(g, x + 4, y - 2, 18, 26, C(90, 200, 255)); fillOval(g, x + 9, y + 4, 8, 14, C(20, 40, 90)); break;
+    case 6: fillOval(g, x, y - 2, 26, 26, C(90, 220, 255, 120)); fillOval(g, x + 7, y + 5, 12, 12, C(220, 250, 255)); break;
+    case 7: keyIcon(g, x, y + 6); break;
+    default: fillRect(g, x, y + 6, 28, 16, lg(g, x, y, C(255, 190, 60), x, y + 22, C(180, 30, 10))); break;
+  }
+}
+
+function drawGame(g0) {
+  const wd = world(level);
+  g0.save();
+  if (shake > 0) g0.translate(Math.floor(rnd() * (shake * 2 + 1)) - shake, Math.floor(rnd() * (shake * 2 + 1)) - shake);
+  const g = g0;
+  drawBackground(g, wd);
+  for (const z of zones) drawZone(g, z);
+  for (const l of lasers) drawLaser(g, l);
+
+  for (const p of platforms) {                          // platforms
+    if (p.gone) continue;
+    const x = Math.round(p.x), y = Math.round(p.y);
+    if (p.blinkP > 0 && !platSolid(p, clock)) {          // blinking platform that is currently "off": ghost
+      strokeRR(g, x + 0.5, y + 0.5, p.w - 1, p.h - 1, 0, C(255, 255, 255, 60), 1);
+      if (((clock + p.blinkPh) % p.blinkP) >= p.blinkP - 20 && Math.floor(ticks / 4) % 2 === 0) fillRect(g, x, y, p.w, p.h, C(255, 255, 255, 110));
+      continue;
+    }
+    const sx = (p.crumbleTimer > 0) ? Math.floor(rnd() * 3) - 1 : 0;
+    brick(g, x + sx, y, p.w, p.h, wd, p.crumble, p.ice);
+    if (p.conv !== 0) drawBelt(g, p, x, y);
+  }
+  for (const c of crushers) drawCrusher(g, c);
+  for (const d of doors) drawDoor(g, d);
+  for (const k of keys) if (!k.taken) { const bob = trunc(Math.sin(ticks / 9 + k.x) * 3); keyIcon(g, k.x - 2, k.y + bob); }
+  for (const po of portals) drawPortal(g, po);
+  for (const o of orbs) drawOrb(g, o);
+
+  for (const sp of springs) {                           // springs
+    fillRect(g, sp.x, sp.y + 10, sp.w, 5, C(90, 90, 100));
+    g.strokeStyle = C(200, 200, 210); g.lineWidth = 2; g.beginPath();
+    for (let i = 0; i < 4; i++) { g.moveTo(sp.x + 8, sp.y + 10 - i * 3); g.lineTo(sp.x + sp.w - 8, sp.y + 8 - i * 3); }
+    g.stroke();
+    fillRR(g, sp.x + 2, sp.y - 2, sp.w - 4, 8, 6, lg(g, sp.x, sp.y, C(255, 90, 70), sp.x, sp.y + 8, C(170, 20, 30)));
+  }
+
+  for (const t of traps) {                              // floor switches
+    if (!t.button) continue;
+    const z = t.zone;
+    fillRR(g, z.x - 2, z.y + 8, z.w + 4, 8, 4, C(60, 60, 70));
+    fillRR(g, z.x, z.y + (t.done ? 8 : 3), z.w, t.done ? 6 : 11, 6,
+      lg(g, z.x, z.y, t.done ? C(80, 200, 90) : C(255, 80, 70), z.x, z.y + z.h, t.done ? C(30, 120, 40) : C(160, 20, 20)));
+  }
+
+  for (const s of spikes) {                             // spikes
+    if (!s.visible) continue;
+    const xs = [s.x, s.x + s.w / 2, s.x + s.w];
+    const ys = s.pointDown ? [s.y, s.y + s.h, s.y] : [s.y + s.h, s.y, s.y + s.h];
+    fillPoly(g, xs, ys, lg(g, s.x, s.y, C(225, 230, 240), s.x + s.w, s.y, C(95, 100, 118)));
+    strokePoly(g, xs, ys, C(30, 30, 40), 1);
+  }
+
+  for (const s of saws) {                               // saws
+    if (s.orbit) {
+      g.setLineDash([5, 6]); strokeOval(g, s.cx - s.rad, s.cy - s.rad, s.rad * 2, s.rad * 2, C(255, 255, 255, 40), 1); g.setLineDash([]);
+      fillOval(g, s.cx - 4, s.cy - 4, 8, 8, C(70, 70, 80));
+    }
+    drawSaw(g, s);
+  }
+
+  for (const c of cannons) drawCannon(g, c);
+  for (const d of droppers) fillRR(g, d.x - 4, 44, 22, 8, 4, C(30, 30, 38));
+  for (const b of bullets) drawBullet(g, b);
+
+  for (const c of coins) {                              // coins bob up and down
+    if (c.taken) continue;
+    coinIcon(g, c.x, c.y + trunc(Math.sin(ticks / 8 + c.x) * 3), 14);
+  }
+
+  if (lava !== null) drawLava(g);
+  if (chaser !== null) drawChaser(g);
+
+  if (deadTimer === 0) {                                // player
+    let sy = 1, sx = 1;
+    if (landTimer > 0) { sy = 0.86; sx = 1.14; }
+    else if (!onGround) { const s = Math.min(0.18, Math.abs(vy) * 0.012); sy = 1 + s; sx = 1 - s * 0.6; }
+    const walk = (Math.abs(vx) > 0.5 && onGround) ? ticks * 0.45 : 0;
+    const look = vy < -2 ? -1 : (vy > 4 ? 1 : 0);
+    drawDevil(g, px + PW / 2, py + PH, facing, 1.0, sx, sy, walk, look);
+  }
+  for (const p of particles) fillRect(g, p.x, p.y, p.size, p.size, p.c);
+
+  if (dark) {                                           // darkness: only a circle around the devil is lit
+    const cx = px + PW / 2, cy = py + PH / 2, r = lightR * 1.35;
+    const gr = g.createRadialGradient(cx, cy, 0, cx, cy, r);
+    gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.55, 'rgba(0,0,0,0.47)'); gr.addColorStop(1, 'rgba(0,0,0,0.965)');
+    fillRect(g, -30, -30, W + 60, H + 60, gr);
+  }
+  g0.restore();
+
+  vignetteOver(g);
+  drawHud(g);
+  drawBanner(g);
+  if (msgTimer > 0 && state === 'PLAYING') {
+    setFont(g, 'bold', 18);
+    const tw = textW(g, msg) + 30;
+    fillRR(g, W / 2 - tw / 2, 90, tw, 34, 14, C(10, 4, 6, 220)); strokeRR(g, W / 2 - tw / 2, 90, tw, 34, 14, C(255, 214, 80), 1);
+    shadowText(g, msg, W / 2, 113, C(255, 238, 208));
+  }
+}
+
+function drawZone(g, z) {
+  const r = z.r;
+  const c = z.type === 0 ? [120, 180, 255] : z.type === 3 ? [200, 90, 255] : [200, 235, 255];
+  fillRect(g, r.x, r.y, r.w, r.h, C(c[0], c[1], c[2], 28));
+  g.strokeStyle = C(c[0], c[1], c[2], 90); g.lineWidth = 1; g.strokeRect(r.x + 0.5, r.y + 0.5, r.w, r.h);
+  g.save(); g.beginPath(); g.rect(r.x, r.y, r.w, r.h); g.clip();
+  g.strokeStyle = C(255, 255, 255, 90); g.fillStyle = C(255, 255, 255, 90);
+  for (let i = 0; i < 14; i++) {
+    const yy = r.y + (i * 53 + 17) % Math.max(1, r.h);
+    if (z.type === 0) {                                 // bubbles rising
+      const bx = r.x + (i * 71) % Math.max(1, r.w), by = r.y + r.h - trunc((ticks * 0.8 + i * 40) % r.h);
+      strokeOval(g, bx, by, 6, 6, C(255, 255, 255, 90), 1);
+    } else if (z.type === 1 || z.type === 2) {          // wind streaks
+      const dw = z.type === 1 ? 1 : -1;
+      const xx = r.x + (((ticks * 5 * dw) + i * 97) % r.w + r.w) % r.w;
+      line(g, xx, yy, xx + 22 * dw, yy, C(255, 255, 255, 90), 1);
+    } else if (i % 3 === 0) {                           // mirror symbols
+      setFont(g, 'bold', 20); drawText(g, '<>', r.x + (i * 83) % Math.max(1, r.w), yy, C(255, 255, 255, 90));
+    }
+  }
+  g.restore();
+}
+
+function drawLaser(g, l) {
+  const r = l.r, vertical = r.h > r.w, on = laserActive(l, clock);
+  if (on) {
+    fillRect(g, r.x - 4, r.y - 4, r.w + 8, r.h + 8, C(255, 40, 40, 70));
+    fillRect(g, r.x, r.y, r.w, r.h, C(255, 80, 80));
+    if (vertical) fillRect(g, r.x + r.w / 2 - 1, r.y, 2, r.h, C(255, 230, 230)); else fillRect(g, r.x, r.y + r.h / 2 - 1, r.w, 2, C(255, 230, 230));
+  } else if (laserWarning(l, clock) && Math.floor(ticks / 3) % 2 === 0) {
+    if (vertical) fillRect(g, r.x + r.w / 2 - 1, r.y, 2, r.h, C(255, 80, 80, 120)); else fillRect(g, r.x, r.y + r.h / 2 - 1, r.w, 2, C(255, 80, 80, 120));
+  }
+  const cap = C(50, 50, 60), led = on ? C(255, 90, 90) : C(120, 40, 40);
+  if (vertical) {
+    fillRect(g, r.x - 3, r.y, r.w + 6, 8, cap); fillRect(g, r.x - 3, r.y + r.h - 8, r.w + 6, 8, cap);
+    fillOval(g, r.x + 1, r.y + 1, 8, 6, led); fillOval(g, r.x + 1, r.y + r.h - 7, 8, 6, led);
+  } else {
+    fillRect(g, r.x, r.y - 3, 8, r.h + 6, cap); fillRect(g, r.x + r.w - 8, r.y - 3, 8, r.h + 6, cap);
+    fillOval(g, r.x + 1, r.y + 1, 6, 8, led); fillOval(g, r.x + r.w - 7, r.y + 1, 6, 8, led);
+  }
+}
+
+function drawBelt(g, p, x, y) {
+  const dc = p.conv > 0 ? 1 : -1;
+  g.save(); g.beginPath(); g.rect(x, y, p.w, 6); g.clip();
+  g.strokeStyle = C(255, 255, 255, 140); g.lineWidth = 1; g.beginPath();
+  for (let i = -1; i < Math.floor(p.w / 20) + 2; i++) {
+    const xx = x + i * 20 + trunc(((ticks * Math.abs(p.conv) * dc) % 20 + 20) % 20);
+    g.moveTo(xx, y + 1); g.lineTo(xx + 4 * dc, y + 3); g.lineTo(xx, y + 5);
+  }
+  g.stroke(); g.restore();
+}
+
+function drawCrusher(g, c) {
+  const x = trunc(c.x), y = Math.round(c.y), sx = crusherShaking(c, clock) ? Math.floor(rnd() * 3) - 1 : 0;
+  fillRect(g, x + c.w / 2 - 2 + sx, 44, 4, Math.max(0, y - 44), C(80, 80, 92));
+  fillRect(g, x + 8, 44, 6, 6, C(80, 80, 92));
+  fillRR(g, x + sx, y, c.w, c.h - 10, 8, lg(g, x, y, C(140, 140, 155), x, y + c.h, C(60, 60, 74)));
+  strokeRR(g, x + sx, y, c.w, c.h - 10, 8, C(30, 30, 40), 1);
+  for (let k = 0; k < 4; k++) { const sxp = x + sx + 3 + k * 17; fillPoly(g, [sxp, sxp + 14, sxp + 7], [y + c.h - 10, y + c.h - 10, y + c.h], C(225, 230, 240)); }
+  fillOval(g, x + sx + 14, y + 12, 8, 8, C(255, 70, 70, 190)); fillOval(g, x + sx + c.w - 22, y + 12, 8, 8, C(255, 70, 70, 190));
+}
+
+function drawDoor(g, d) {
+  const cx = d.x + d.w / 2, cy = d.y + d.h / 2, locked = d.locked && keysLeft() > 0;
+  const gr = g.createRadialGradient(cx, cy, 0, cx, cy, 55);
+  gr.addColorStop(0, locked ? C(150, 150, 170, 70) : C(255, 215, 120, 95)); gr.addColorStop(1, C(255, 215, 120, 0));
+  fillOval(g, cx - 55, cy - 55, 110, 110, gr);
+  fillRR(g, d.x - 4, d.y - 4, d.w + 8, d.h + 4, 18, C(92, 84, 92));
+  fillRR(g, d.x, d.y, d.w, d.h, 14, lg(g, d.x, d.y, C(150, 92, 52), d.x + d.w, d.y, C(88, 50, 28)));
+  g.strokeStyle = C(50, 28, 16); g.lineWidth = 1; g.beginPath();
+  g.moveTo(d.x + d.w / 2, d.y + 4); g.lineTo(d.x + d.w / 2, d.y + d.h);
+  g.moveTo(d.x + 2, d.y + d.h / 3); g.lineTo(d.x + d.w - 2, d.y + d.h / 3);
+  g.moveTo(d.x + 2, d.y + 2 * d.h / 3); g.lineTo(d.x + d.w - 2, d.y + 2 * d.h / 3); g.stroke();
+  strokeRR(g, d.x, d.y, d.w, d.h, 14, C(50, 28, 16), 1);
+  const kx = (d.tell && d.fake) ? d.x + 5 : d.x + d.w - 10;
+  fillOval(g, kx, d.y + d.h / 2, 6, 6, C(255, 214, 80));
+  if (locked) { fillRR(g, d.x, d.y, d.w, d.h, 14, C(20, 20, 30, 150)); lockIcon(g, d.x + d.w / 2 - 7, d.y + d.h / 2 - 9, C(255, 214, 80)); }
+}
+
+function drawPortal(g, po) {
+  const r = po.from, c = po.bad ? [255, 70, 90] : [80, 200, 255];
+  fillOval(g, r.x - 6, r.y - 6, r.w + 12, r.h + 12, C(c[0], c[1], c[2], 60));
+  fillOval(g, r.x, r.y, r.w, r.h, C(c[0], c[1], c[2]));
+  fillOval(g, r.x + 6, r.y + 7, r.w - 12, r.h - 14, C(20, 10, 50));
+  const a = (ticks * 6) % 360;
+  strokeArc(g, r.x + 3, r.y + 3, r.w - 6, r.h - 6, a, 110, C(255, 255, 255, 200), 2);
+  strokeArc(g, r.x + 3, r.y + 3, r.w - 6, r.h - 6, a + 180, 110, C(255, 255, 255, 200), 2);
+  if (!po.bad) fillOval(g, po.tx + 3, po.ty + 2, 18, 28, C(80, 200, 255, 90));
+}
+
+function drawOrb(g, o) {
+  const ready = o.cd === 0, pulse = trunc(Math.sin(ticks / 7 + o.x) * 3);
+  fillOval(g, o.x - 17 - pulse, o.y - 17 - pulse, 34 + 2 * pulse, 34 + 2 * pulse, C(90, 220, 255, ready ? 90 : 25));
+  fillOval(g, o.x - 9, o.y - 9, 18, 18, ready ? C(210, 250, 255) : C(100, 130, 150));
+  strokeOval(g, o.x - 9, o.y - 9, 18, 18, C(60, 170, 220), 1);
+}
+
+function drawCannon(g, c) {
+  const x = c.x, y = c.y;
+  if (c.dir < 0) { fillRR(g, x - 6, y - 8, 22, 26, 8, C(45, 45, 55)); fillRect(g, x - 12, y - 1, 12, 12, C(25, 25, 32)); }
+  else { fillRR(g, x - 16, y - 8, 22, 26, 8, C(45, 45, 55)); fillRect(g, x + 6, y - 1, 12, 12, C(25, 25, 32)); }
+  fillOval(g, x - 3, y + 3, 6, 6, C(255, 120, 40, 160));
+}
+
+function drawBullet(g, b) {
+  const x = trunc(b.x), y = trunc(b.y);
+  if (b.spike) {
+    fillPoly(g, [x, x + b.w, x + b.w / 2], [y, y, y + b.h], lg(g, x, y, C(225, 230, 240), x + b.w, y, C(95, 100, 118)));
+    strokePoly(g, [x, x + b.w, x + b.w / 2], [y, y, y + b.h], C(30, 30, 40), 1);
+  } else {
+    fillOval(g, x - 4, y - 4, b.w + 8, b.h + 8, C(255, 140, 40, 90));
+    fillRR(g, x, y, b.w, b.h, 10, lg(g, x, y, C(255, 220, 120), x, y + b.h, C(220, 70, 20)));
+  }
+}
+
+function drawSaw(g, s) {
+  const teeth = 12, xs = [], ys = [];
+  for (let i = 0; i < teeth * 2; i++) {
+    const a = s.angle + i * Math.PI / teeth, rd = (i % 2 === 0) ? s.r + 4 : s.r - 3;
+    xs.push(s.x + Math.cos(a) * rd); ys.push(s.y + Math.sin(a) * rd);
+  }
+  fillPoly(g, xs, ys, lg(g, s.x - s.r, s.y - s.r, C(225, 228, 236), s.x + s.r, s.y + s.r, C(110, 114, 128)));
+  strokePoly(g, xs, ys, C(40, 40, 52), 1);
+  fillOval(g, s.x - 6, s.y - 6, 12, 12, C(190, 30, 30)); fillOval(g, s.x - 2, s.y - 2, 4, 4, C(255, 150, 130));
+}
+
+function drawLava(g) {
+  const top = trunc(lava.y), n = Math.floor(W / 10) + 2, xs = [], ys = [];
+  for (let i = 0; i < n; i++) { xs.push(i * 10); ys.push(top + trunc(Math.sin(i * 0.7 + ticks * 0.12) * 4)); }
+  xs.push(W + 10); ys.push(H + 60); xs.push(0); ys.push(H + 60);
+  fillRect(g, 0, top - 30, W, 30, lg(g, 0, top - 30, C(255, 120, 30, 0), 0, top, C(255, 150, 40, 130)));
+  fillPoly(g, xs, ys, lg(g, 0, top, C(255, 190, 60), 0, top + 120, C(150, 20, 10)));
+}
+
+function drawChaser(g) {
+  const fx = trunc(chaser.x);
+  fillRect(g, fx - 400, 0, 400, H, lg(g, fx - 200, 0, C(10, 0, 5), fx, 0, C(120, 10, 20)));
+  const xs = [], ys = [];
+  for (let i = 0; i < 13; i++) {
+    xs.push(fx); ys.push(i * trunc(H / 12));
+    xs.push(fx + 22 + (i % 2) * 8); ys.push(i * trunc(H / 12) + trunc(H / 24));
+  }
+  fillPoly(g, xs, ys, C(255, 90, 30, 200));
+  fillOval(g, fx - 50, 200, 16, 22, C(255, 230, 100)); fillOval(g, fx - 50, 270, 16, 22, C(255, 230, 100));
+}
+
+// ---- HUD ----
+function drawHud(g) {
+  fillRect(g, 0, 0, W, 42, lg(g, 0, 0, C(30, 10, 14, 235), 0, 42, C(12, 4, 6, 215)));
+  fillRect(g, 0, 42, W, 2, THEME[world(level)][4]);
+  const title = 'LEVEL ' + level + ': ' + NAMES[level];
+  fitFont(g, title, 'bold', 16, 230);
+  drawText(g, title, 15, 28, C(0, 0, 0, 160)); drawText(g, title, 14, 27, C(255, 236, 205));
+  const st = 1 + Math.floor((level - 1) * 4 / (TOTAL - 1));
+  for (let i = 0; i < 5; i++) fillOval(g, 256 + i * 13, 15, 9, 12, i < st ? C(255, 100 + i * 25, 40) : C(255, 255, 255, 60));
+  setFont(g, 'bold', 15);
+  skullIcon(g, 335, 12); drawText(g, '' + deaths, 357, 27, C(255, 236, 205));
+  coinIcon(g, 412, 13, 15); drawText(g, coinsGot + '/' + coins.length, 432, 27, C(255, 236, 205));
+  clockIcon(g, 485, 13); drawText(g, fmt(levelFrames * 16), 507, 27, C(255, 236, 205));
+  setFont(g, 'italic', 17, 'serif');
+  drawText(g, levelHint, 15, 68, C(0, 0, 0, 170)); drawText(g, levelHint, 14, 67, C(255, 240, 215));
+  setFont(g, 'bold', 12);
+  drawText(g, MODES[diff] + ' MODE', W - 13, 66, C(0, 0, 0, 170), 'right'); drawText(g, MODES[diff] + ' MODE', W - 14, 65, MODE_COL[diff], 'right');
+}
+
+function drawBanner(g) {
+  if (levelFrames > 130 || state !== 'PLAYING') return;
+  const a = Math.min(1, (130 - levelFrames) / 40), al = Math.floor(255 * a);
+  setFont(g, 'bold', 44, 'serif');
+  center(g, 'LEVEL ' + level, W / 2 + 3, 183, C(0, 0, 0, Math.floor(150 * a)));
+  center(g, 'LEVEL ' + level, W / 2, 180, C(255, 225, 150, al));
+  setFont(g, 'italic', 24, 'serif'); center(g, NAMES[level], W / 2, 212, C(255, 245, 230, al));
+  setFont(g, 'bold', 15); center(g, 'NEW TRICK:  ' + tag, W / 2, 238, C(255, 120, 90, al));
+  const wc = THEME_RGB[world(level)];
+  setFont(g, 'bold', 13); center(g, 'WORLD ' + (world(level) + 1) + '  -  ' + WORLDS[world(level)].toUpperCase(), W / 2, 260, C(wc[0], wc[1], wc[2], al));
+  const mc = [[120, 225, 120], [255, 172, 52], [255, 70, 70]][diff];
+  center(g, MODES[diff] + ' MODE', W / 2, 280, C(mc[0], mc[1], mc[2], al));
+}
+
+function drawComplete(g) {
+  fillRect(g, 0, 0, W, H, C(0, 0, 0, 150));
+  panel(g, 200, 80, 400, 335);
+  fancyTitle(g, 'LEVEL COMPLETE!', W / 2, 140, 36);
+  setFont(g, 'bold', 19);
+  const c = C(255, 236, 205);
+  shadowText(g, 'Time: ' + fmt(levelFrames * 16) + (newBest ? '    NEW BEST!' : ''), W / 2, 185, newBest ? C(255, 214, 80) : c);
+  shadowText(g, 'Best: ' + fmt(getInt(pkey(diff, 'best' + level), 0)), W / 2, 215, c);
+  shadowText(g, 'Deaths this level: ' + levelDeaths, W / 2, 245, c);
+  shadowText(g, 'Coins: ' + coinsGot + ' / ' + coins.length, W / 2, 275, c);
+  if (perfect) { starShape(g, W / 2 - 70, 310, 14, C(255, 215, 60)); shadowText(g, 'PERFECT!  Gold star', W / 2 + 12, 316, C(255, 215, 60)); }
+}
+
+function drawWin(g) {
+  fillRect(g, 0, 0, W, H, C(0, 0, 0, 160));
+  panel(g, 160, 70, 480, 390);
+  fancyTitle(g, 'YOU BEAT THE DEVIL!', W / 2, 135, 38);
+  drawDevil(g, W / 2, 245, 1, 2.2, 1, 1, 0, 0);
+  setFont(g, 'bold', 18);
+  shadowText(g, 'All 50 ' + MODES[diff] + ' levels complete!', W / 2, 285, MODE_COL[diff]);
+  shadowText(g, 'Total deaths: ' + deaths + '     Gold stars: ' + stars(diff) + ' / ' + TOTAL, W / 2, 315, C(255, 236, 205));
+}
+
+// ---- buttons ----
+function drawBtn(g, b) {
+  if (b.kind === 2) { drawModeCard(g, b); return; }
+  if (b.kind === 3) { drawIconBtn(g, b); return; }
+  const hv = b.enabled && hover(b);
+  fillRR(g, b.x + 2, b.y + 4, b.w, b.h, 16, C(0, 0, 0, 120));
+  const top = !b.enabled ? C(62, 56, 62) : hv ? C(160, 48, 42) : C(116, 30, 32);
+  const bot = !b.enabled ? C(34, 30, 36) : hv ? C(96, 22, 24) : C(64, 14, 22);
+  fillRR(g, b.x, b.y, b.w, b.h, 16, lg(g, b.x, b.y, top, b.x, b.y + b.h, bot));
+  fillRR(g, b.x + 2, b.y + 2, b.w - 4, b.h / 2, 14, lg(g, b.x, b.y, C(255, 255, 255, hv ? 70 : 42), b.x, b.y + b.h / 2, C(255, 255, 255, 0)));
+  strokeRR(g, b.x, b.y, b.w, b.h, 16, !b.enabled ? C(90, 84, 90) : hv ? C(255, 208, 96) : C(226, 168, 64), 2);
+  const txt = b.enabled ? C(255, 238, 208) : C(130, 124, 130);
+  if (b.kind === 0) {
+    fitFont(g, b.label, 'bold', 18, b.w - 16);
+    shadowText(g, b.label, b.x + b.w / 2, b.y + b.h / 2 + 6, txt);
+  } else {                                              // level button
+    setFont(g, 'bold', 32, 'serif');
+    shadowText(g, b.label, b.x + b.w / 2, b.y + 40, txt);
+    fitFont(g, b.sub, '', 12, b.w - 12);
+    shadowText(g, b.sub, b.x + b.w / 2, b.y + 62, txt);
+    if (b.lines.length > 0 && b.lines[0]) { setFont(g, '', 11); shadowText(g, b.lines[0], b.x + b.w / 2, b.y + 80, C(255, 214, 120)); }
+    if (b.locked) lockIcon(g, b.x + b.w - 24, b.y + 8, C(150, 144, 150));
+    if (b.done) {
+      g.strokeStyle = C(120, 230, 110); g.lineWidth = 3; g.lineCap = 'round'; g.lineJoin = 'round';
+      g.beginPath(); g.moveTo(b.x + b.w - 26, b.y + 17); g.lineTo(b.x + b.w - 20, b.y + 23); g.lineTo(b.x + b.w - 10, b.y + 10); g.stroke();
+    }
+    if (b.star) starShape(g, b.x + 17, b.y + 17, 10, C(255, 215, 60));
+  }
+}
+
+function drawIconBtn(g, b) {
+  const hv = hover(b);
+  fillRR(g, b.x, b.y, b.w, b.h, 10, lg(g, b.x, b.y, hv ? C(170, 52, 44) : C(120, 32, 34), b.x, b.y + b.h, hv ? C(100, 24, 26) : C(66, 14, 22)));
+  strokeRR(g, b.x, b.y, b.w, b.h, 10, hv ? C(255, 208, 96) : C(226, 168, 64), 2);
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2, fg = C(255, 238, 208);
+  if (b.icon === 1) { fillRect(g, cx - 6, cy - 7, 4, 14, fg); fillRect(g, cx + 2, cy - 7, 4, 14, fg); }
+  else if (b.icon === 2) {
+    g.lineCap = 'round'; strokeArc(g, cx - 7, cy - 7, 14, 14, 40, 280, fg, 2.2);
+    const ax = cx + 7 * Math.cos(rad(40)), ay = cy - 7 * Math.sin(rad(40));
+    fillPoly(g, [ax + 4, ax - 1, ax + 5], [ay - 4, ay - 3, ay + 3], fg);
+  } else if (b.icon === 3) {
+    fillRect(g, cx - 7, cy - 7, 6, 6, fg); fillRect(g, cx + 1, cy - 7, 6, 6, fg); fillRect(g, cx - 7, cy + 1, 6, 6, fg); fillRect(g, cx + 1, cy + 1, 6, 6, fg);
+  } else {                                              // speaker
+    fillRect(g, cx - 8, cy - 3, 4, 6, fg);
+    fillPoly(g, [cx - 4, cx + 1, cx + 1, cx - 4], [cy - 3, cy - 8, cy + 8, cy + 3], fg);
+    if (soundOn) { strokeArc(g, cx - 1, cy - 4, 8, 8, -50, 100, fg, 1.8); strokeArc(g, cx + 2, cy - 7, 10, 14, -50, 100, fg, 1.8); }
+    else { line(g, cx + 3, cy - 5, cx + 10, cy + 5, C(255, 90, 80), 1.8); line(g, cx + 10, cy - 5, cx + 3, cy + 5, C(255, 90, 80), 1.8); }
+  }
+}
+
+function drawModeCard(g, b) {
+  const hv = hover(b), x = b.x, y = b.y + (hv ? -5 : 0), w = b.w, h = b.h, a = b.accent;
+  fillRR(g, x + 4, y + 9, w, h, 26, C(0, 0, 0, 140));
+  const ar = [[120, 225, 120], [255, 172, 52], [255, 70, 70]][b.icon];
+  fillRR(g, x, y, w, h, 26, lg(g, x, y, C(Math.floor(ar[0] / 4) + 34, Math.floor(ar[1] / 4) + 12, Math.floor(ar[2] / 4) + 16), x, y + h, C(18, 8, 12)));
+  strokeRR(g, x, y, w, h, 26, hv ? C(Math.min(255, ar[0] + 40), Math.min(255, ar[1] + 40), Math.min(255, ar[2] + 40)) : a, hv ? 4 : 3);
+  let fs = 30; setFont(g, 'bold', fs, 'serif');
+  while (fs > 14 && textW(g, b.label) > w - 24) { fs--; setFont(g, 'bold', fs, 'serif'); }
+  shadowText(g, b.label, x + w / 2, y + 46, a);
+  const cx = x + w / 2, bob = Math.sin(ticks / 12 + b.icon) * 2;
+  drawDevil(g, cx, y + 138 + bob, 1, 1.9, 1, 1, 0, 0);
+  if (b.icon === 0) strokeOval(g, cx - 15, y + 56 + bob, 30, 9, C(255, 232, 120), 3);
+  else if (b.icon === 2) {
+    skullIcon(g, x + 20, y + 100); skullIcon(g, x + w - 36, y + 100);
+    for (let i = 0; i < 5; i++) { const fx = cx - 40 + i * 20; fillPoly(g, [fx, fx + 8, fx + 16], [y + 142, y + 124 - (i % 2) * 8, y + 142], C(255, 90, 30, 160)); }
+  }
+  setFont(g, '', 13);
+  let ly = y + 168;
+  for (const ln of b.lines) { if (!ln) continue; shadowText(g, ln, cx, ly, C(255, 236, 210)); ly += 18; }
+  const bx = x + 28, by = y + h - 40, bw = w - 56;
+  fillRR(g, bx, by, bw, 9, 9, C(0, 0, 0, 170));
+  const fw = Math.max(b.cleared > 0 ? 9 : 0, bw * b.cleared / TOTAL);
+  if (fw > 0) fillRR(g, bx, by, fw, 9, 9, a);
+  setFont(g, 'bold', 13);
+  shadowText(g, b.sub, cx, y + h - 14, C(255, 236, 210));
+}
+
+// =====================================================================
+//  BROWSER PART: canvas, touch controls, keyboard, sound, main loop
+// =====================================================================
+let canvas = null, ctx = null, dpr = 1, cw = 800, ch = 500, vScale = 1, vOffX = 0, vOffY = 0;
+let kL = false, kR = false, kJ = false, tL = false, tR = false, tJ = false;
+let isTouch = false;
+const ptrs = new Map();                                 // pointer id -> 'left' | 'right' | 'jump'
+
+function syncInput() { left = kL || tL; right = kR || tR; jump = kJ || tJ; }
+
+// ---- sound (made in code with the Web Audio API, no files needed) ----
+let actx = null;
+function ensureAudio() {
+  try {
+    if (!actx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) actx = new AC(); }
+    if (actx && actx.state === 'suspended') actx.resume();
+  } catch (e) {}
+}
+function tone(freq, ms, delayMs) {
+  if (!actx) return;
+  try {
+    const t = actx.currentTime + (delayMs || 0) / 1000, o = actx.createOscillator(), gn = actx.createGain();
+    o.type = 'square'; o.frequency.value = freq;
+    gn.gain.setValueAtTime(0.045, t); gn.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000);
+    o.connect(gn); gn.connect(actx.destination);
+    o.start(t); o.stop(t + ms / 1000 + 0.03);
+  } catch (e) {}
+}
+function installSound() {
+  beep = function (f, ms) { if (!soundOn || sim) return; ensureAudio(); tone(f, ms, 0); };
+  melody = function () { if (!soundOn || sim) return; ensureAudio(); const fs = arguments; for (let i = 0; i < fs.length; i++) tone(fs[i], 100, i * 100); };
+}
+
+// ---- on-screen touch controls (drawn in screen pixels, so they sit in the black bars when there are any) ----
+function ctrlRects() {
+  const size = Math.max(58, Math.min(110, Math.min(cw, ch) * 0.2)), m = Math.max(10, size * 0.2), jsz = size * 1.3;
+  return {
+    left: { x: m, y: ch - size - m, w: size, h: size },
+    right: { x: m * 2 + size, y: ch - size - m, w: size, h: size },
+    jump: { x: cw - jsz - m, y: ch - jsz - m, w: jsz, h: jsz }
+  };
+}
+function ctrlAt(x, y) {
+  const r = ctrlRects();
+  for (const k of ['left', 'right', 'jump']) {
+    const q = r[k];
+    if (x >= q.x - 10 && x < q.x + q.w + 10 && y >= q.y - 10 && y < q.y + q.h + 10) return k;
+  }
+  return null;
+}
+function drawTouchControls(g) {
+  const r = ctrlRects();
+  for (const k of ['left', 'right', 'jump']) {
+    const q = r[k], on = (k === 'left' && tL) || (k === 'right' && tR) || (k === 'jump' && tJ);
+    fillRR(g, q.x, q.y, q.w, q.h, q.w * 0.28, on ? 'rgba(255,200,90,0.55)' : 'rgba(20,6,10,0.45)');
+    strokeRR(g, q.x, q.y, q.w, q.h, q.w * 0.28, on ? 'rgba(255,230,150,0.95)' : 'rgba(255,200,110,0.6)', 3);
+    const cx = q.x + q.w / 2, cy = q.y + q.h / 2, s = q.w * 0.22, fg = 'rgba(255,238,208,0.95)';
+    if (k === 'left') fillPoly(g, [cx + s, cx - s, cx + s], [cy - s * 1.2, cy, cy + s * 1.2], fg);
+    else if (k === 'right') fillPoly(g, [cx - s, cx + s, cx - s], [cy - s * 1.2, cy, cy + s * 1.2], fg);
+    else {
+      fillPoly(g, [cx - s * 1.3, cx, cx + s * 1.3], [cy + s * 0.8, cy - s * 1.2, cy + s * 0.8], fg);
+      setFont(g, 'bold', Math.floor(q.w * 0.13)); drawText(g, 'JUMP', cx, q.y + q.h - q.h * 0.1, fg, 'center');
+    }
+  }
+}
+function drawRotateHint(g) {
+  const w = Math.min(cw - 20, 420), x = (cw - w) / 2;
+  fillRR(g, x, 8, w, 34, 12, 'rgba(10,4,6,0.85)'); strokeRR(g, x, 8, w, 34, 12, 'rgba(255,200,110,0.8)', 2);
+  setFont(g, 'bold', 14); drawText(g, 'Turn your phone sideways for the best view', cw / 2, 30, '#ffeed0', 'center');
+}
+
+function render() {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cw, ch);
+  vScale = Math.min(cw / W, ch / H); vOffX = (cw - W * vScale) / 2; vOffY = (ch - H * vScale) / 2;
+  ctx.save(); ctx.translate(vOffX, vOffY); ctx.scale(vScale, vScale);
+  renderGame(ctx);
+  ctx.restore();
+  if (isTouch && state === 'PLAYING') drawTouchControls(ctx);
+  if (isTouch && ch > cw * 1.05) drawRotateHint(ctx);
+}
+
+function resize() {
+  cw = window.innerWidth; ch = window.innerHeight;
+  dpr = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = Math.floor(cw * dpr); canvas.height = Math.floor(ch * dpr);
+  canvas.style.width = cw + 'px'; canvas.style.height = ch + 'px';
+}
+
+function toGame(e) {
+  const b = canvas.getBoundingClientRect();
+  const x = e.clientX - b.left, y = e.clientY - b.top;
+  return { x: x, y: y, gx: (x - vOffX) / vScale, gy: (y - vOffY) / vScale };
+}
+
+function autoPause() {
+  if (state === 'PLAYING') setState('PAUSED');
+  kL = kR = kJ = tL = tR = tJ = false; ptrs.clear(); syncInput();
+}
+
+function onKeyDown(e) {
+  const k = e.code;
+  const game = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'KeyA', 'KeyD', 'KeyW', 'KeyP', 'KeyR', 'KeyM', 'KeyU', 'Escape', 'Enter', 'Digit1', 'Digit2', 'Digit3'];
+  if (game.indexOf(k) >= 0) e.preventDefault();
+  ensureAudio();
+  isTouch = false;                                      // someone is using a keyboard: hide the touch buttons
+  if (k === 'ArrowLeft' || k === 'KeyA') kL = true;
+  if (k === 'ArrowRight' || k === 'KeyD') kR = true;
+  if (k === 'Space' || k === 'ArrowUp' || k === 'KeyW') kJ = true;
+  syncInput();
+  if (e.repeat) return;
+
+  if (k === 'KeyM') { setSound(!soundOn); if (state === 'MENU') setState('MENU'); if (state === 'PLAYING') { setState('PLAYING'); fade = 0; } }
+  switch (state) {
+    case 'MENU':
+      if (k === 'Enter') { if (freshGame()) setState('MODE'); else startLevel(Math.min(unlocked, TOTAL)); }
+      break;
+    case 'MODE': {
+      const d = (k === 'Digit1') ? 0 : (k === 'Digit2') ? 1 : (k === 'Digit3') ? 2 : -1;
+      if (d >= 0) { setDifficulty(d); selectPage = world(Math.min(unlocked, TOTAL)); setState('SELECT'); }
+      if (k === 'Escape') setState('MENU');
+      break;
+    }
+    case 'HELP': if (k === 'Escape' || k === 'Enter') setState('MENU'); break;
+    case 'SELECT':
+      if (k === 'Escape') setState('MODE');
+      if (k === 'KeyU') { unlocked = TOTAL; putInt(pkey(diff, 'unlocked'), unlocked); setState('SELECT'); }
+      break;
+    case 'PLAYING':
+      if (k === 'Escape' || k === 'KeyP') setState('PAUSED');
+      if (k === 'KeyR') startLevel(level);
+      break;
+    case 'PAUSED': if (k === 'Escape' || k === 'KeyP') setState('PLAYING'); break;
+    case 'COMPLETE':
+      if (k === 'Enter') startLevel(level + 1);
+      if (k === 'Escape') openSelect();
+      break;
+    case 'WIN': if (k === 'Escape') setState('MODE'); break;
+    case 'DIALOG': if (k === 'Escape') setState(returnState); break;
+    default: break;
+  }
+}
+function onKeyUp(e) {
+  const k = e.code;
+  if (k === 'ArrowLeft' || k === 'KeyA') kL = false;
+  if (k === 'ArrowRight' || k === 'KeyD') kR = false;
+  if (k === 'Space' || k === 'ArrowUp' || k === 'KeyW') kJ = false;
+  syncInput();
+}
+
+function recalcTouch() {
+  tL = tR = tJ = false;
+  ptrs.forEach(function (v) { if (v === 'left') tL = true; if (v === 'right') tR = true; if (v === 'jump') tJ = true; });
+  syncInput();
+}
+
+function initBrowser() {
+  canvas = document.getElementById('game');
+  ctx = canvas.getContext('2d');
+  soundOn = getInt('sound', 1) !== 0;
+  installSound();
+  hooks.fullscreen = function () {
+    const el = document.documentElement;
+    if (!document.fullscreenElement && !document.webkitFullscreenElement) { (el.requestFullscreen || el.webkitRequestFullscreen || function () {}).call(el); }
+    else { (document.exitFullscreen || document.webkitExitFullscreen || function () {}).call(document); }
+  };
+  isTouch = (navigator.maxTouchPoints || 0) > 0 || ('ontouchstart' in window);
+  setDifficulty(getInt('lastDiff', 1));
+  setState('MENU');
+  resize();
+  window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', function () { setTimeout(resize, 200); });
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', autoPause);
+  document.addEventListener('visibilitychange', function () { if (document.hidden) autoPause(); });
+  canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+  canvas.addEventListener('pointerdown', function (e) {
+    e.preventDefault(); ensureAudio();
+    if (e.pointerType === 'touch') isTouch = true;
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+    const p = toGame(e);
+    mouseX = p.gx; mouseY = p.gy;
+    if (state === 'PLAYING' && isTouch) {
+      const k = ctrlAt(p.x, p.y);
+      if (k) { ptrs.set(e.pointerId, k); recalcTouch(); return; }
+    }
+    click(p.gx, p.gy);
+  });
+  canvas.addEventListener('pointermove', function (e) {
+    const p = toGame(e);
+    mouseX = p.gx; mouseY = p.gy;
+    if (ptrs.has(e.pointerId)) {
+      const k = ctrlAt(p.x, p.y);
+      if (k) ptrs.set(e.pointerId, k); else ptrs.delete(e.pointerId);
+      recalcTouch();
+    }
+  });
+  const up = function (e) { if (ptrs.delete(e.pointerId)) recalcTouch(); if (e.pointerType === 'touch') { mouseX = -1000; mouseY = -1000; } };
+  canvas.addEventListener('pointerup', up);
+  canvas.addEventListener('pointercancel', up);
+
+  let last = performance.now(), accT = 0;
+  function frame(now) {
+    requestAnimationFrame(frame);
+    let dt = (now - last) / 1000; last = now;
+    if (dt > 0.25) dt = 0.25;
+    accT += dt;
+    while (accT >= 1 / 60) { step(); accT -= 1 / 60; }
+    render();
+  }
+  requestAnimationFrame(frame);
+}
+
+if (typeof document !== 'undefined' && typeof window !== 'undefined' && document.getElementById('game')) initBrowser();
+
+// =====================================================================
+//  (testing hooks - used by the test bot, harmless in the browser)
+// =====================================================================
+const api = {
+  setSim(v) { sim = v; },
+  setDifficulty, startLevel, buildLevel, update, setInput(l, r, j) { left = l; right = r; jump = j; },
+  get: () => ({ px, py, vx, vy, onGround, state, deadTimer, clock, levelFrames, coinsGot, airJumps, visited, level, diff }),
+  snapshot() {
+    return {
+      d: structuredClone({ platforms, spikes, doors, saws, bullets, coins, keys, orbs, lava, chaser }),
+      trapDone: traps.map(t => t.done),
+      s: { px, py, vx, vy, onGround, jumpPrev, canCut, invert, mirrorOn, facing, landTimer, coyote, jumpBuf, airJumps, portalCd, clock, levelFrames, deadTimer, coinsGot, visited, standIdx: platforms.indexOf(standingOn) }
+    };
+  },
+  restore(sn) {
+    const d = structuredClone(sn.d);
+    platforms = d.platforms; spikes = d.spikes; doors = d.doors; saws = d.saws; bullets = d.bullets; coins = d.coins; keys = d.keys; orbs = d.orbs; lava = d.lava; chaser = d.chaser;
+    for (let i = 0; i < traps.length; i++) traps[i].done = sn.trapDone[i];
+    const s = sn.s;
+    px = s.px; py = s.py; vx = s.vx; vy = s.vy; onGround = s.onGround; jumpPrev = s.jumpPrev; canCut = s.canCut; invert = s.invert; mirrorOn = s.mirrorOn;
+    facing = s.facing; landTimer = s.landTimer; coyote = s.coyote; jumpBuf = s.jumpBuf; airJumps = s.airJumps; portalCd = s.portalCd; clock = s.clock;
+    levelFrames = s.levelFrames; deadTimer = s.deadTimer; coinsGot = s.coinsGot; visited = s.visited;
+    standingOn = s.standIdx >= 0 ? platforms[s.standIdx] : null;
+    state = 'PLAYING';
+  },
+  lists: () => ({ platforms, spikes, doors, saws, lasers, crushers, cannons, droppers, portals, orbs, keys, traps, lava }),
+  keysLeft,
+  forceState(p) { Object.assign(globalThis.__dbg = {}, p); },
+  setPos(x, y) { px = x; py = y; vy = 0; },
+  names: NAMES,
+  renderGame, hooks, setMouse(x, y) { mouseX = x; mouseY = y; }, setState, step, drawTouchControls, drawRotateHint, setTouch(v) { isTouch = v; }, setSize(w, h) { cw = w; ch = h; },
+  dbgSet(o) { if ('px' in o) px = o.px; if ('py' in o) py = o.py; if ('level' in o) level = o.level; if ('state' in o) state = o.state; if ('fade' in o) fade = o.fade; if ('selectPage' in o) selectPage = o.selectPage; if ('unlocked' in o) unlocked = o.unlocked; if ('ticks' in o) ticks = o.ticks; if ('levelFrames' in o) levelFrames = o.levelFrames; },
+  buttons: () => buttons, click
+};
+if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})();
+
+</script>
+</body>
+</html>
